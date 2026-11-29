@@ -1,7 +1,7 @@
 import asyncio
 from unittest.mock import patch
 
-from brawl.Currency import gambling
+from brawl.Currency import events, gambling, ledger, record
 from tests.conftest import text
 
 USER = 1
@@ -120,7 +120,7 @@ def test_aces_drop_to_one_before_a_bust():
 def test_games_stop_at_the_daily_limit(cafe):
     cog = cafe.cogs["Gambling"]
     cafe.ref(f"Cafe Economy/{USER}/balance").set({"Beans": 1000})
-    limit = gambling.DAILY_GAMBLING_LIMITS["coinflip"]
+    limit = gambling.settings.get("coinflip")
     gambling.u_gambling_limits(USER, gambling.get_current_date_key()).set(
         {"coinflip": limit}
     )
@@ -128,3 +128,21 @@ def test_games_stop_at_the_daily_limit(cafe):
     asyncio.run(cog.coinflip.callback(cog, sent, 200))
     assert f"all `{limit}` games" in text(sent.followup.send.call_args)
     assert beans(cafe) == 1000
+
+
+def said():
+    return [line[1] for group in record.groups.values() for line in group["lines"]]
+
+
+def test_the_log_says_how_a_round_ended(cafe, monkeypatch):
+    monkeypatch.setitem(events.handlers, "wallet", {"ledger": ledger.on_wallet})
+    record.groups.clear()
+    sent = deal(cafe, [("K", "♠"), ("9", "♥"), ("10", "♦"), ("9", "♣")])
+    press(cafe, sent["view"], "Stand")
+    assert said() == ["bet on **blackjack**", "got Beans back at **blackjack**"]
+    record.groups.clear()
+    sent = deal(cafe, [("K", "♠"), ("9", "♥"), ("10", "♦"), ("8", "♣")])
+    press(cafe, sent["view"], "Stand")
+    assert said()[-1] == "lost at **blackjack**"
+    asyncio.run(gambling.settle(USER, "coinflip", "good", 200))
+    assert said()[-1] == "won at **coin flip**"

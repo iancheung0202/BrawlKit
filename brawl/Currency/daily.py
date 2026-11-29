@@ -7,14 +7,11 @@ import discord
 from discord.ext import commands
 from discord.ui import Button, View
 
-from brawl.Currency.boss import start_inspection
+from brawl.Currency import record, settings
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.chat import chat_limit, chat_today
 from brawl.Currency.config import (
-    BOOSTER_DAILY_BEANS,
     BREW,
-    CHAT_LIMITS,
-    DAILY_BEANS,
     LUCKY_DAILY_CHANCE,
     SELL,
     SHOP,
@@ -24,7 +21,6 @@ from brawl.Currency.config import (
     STREAK_TOKENS,
     TUTORIAL_BEANS,
     TUTORIAL_TOKENS,
-    ULTRA_DAILY_BONUS,
 )
 from brawl.Currency.db import sync_shop_effects, u_daily_checkin_streaks
 from brawl.Currency.guide import guide as buttons
@@ -51,26 +47,28 @@ from brawl.Currency.rewardcard import draw_clock_in
 from brawl.Currency.staff import StaffInfoView
 from brawl.Currency.tutorial import hint
 
-# The store panel: one embed a flow, each (text, the flow drawn under it)
-PANEL = (
-    (
-        "# <:BrockCool:1391630483867172935> The Server Store\n"
-        f"Earn {BEAN_EMOTE} **Beans** and {TOKEN_EMOTE} **Tokens** just by being "
-        "active in the server, then spend them on **free** in-game rewards, server "
-        "perks, or even a **Brawl Pass**!\n"
-        "## <a:leonConfused:1391625863107444820> How to start\n"
-        f"1. **Clock In** with the button below for {BEAN_EMOTE} `{DAILY_BEANS}` a day\n"
-        f"2. **Chat** to earn up to {BEAN_EMOTE} `{CHAT_LIMITS['member']:,}` a day\n"
-        f"3. **Brew** coffee with {BREW}, then {SELL} it for {TOKEN_EMOTE}\n"
-        f"4. **Spend** both in {SHOP}"
-    ),
-    (
-        f"# {PASS_EMOTE} Brawl Pass\n"
-        f"Clocking in starts Today's Order. Each finished order is {STAMP_EMOTE} `1` "
-        f"Stamp, and `{STAMP_GOALS['brawl_pass']}` Stamps get you a **Brawl Pass**.\n"
-        f"-# {REPLY_EMOTE} *Pick a topic in the menu below to see how each part works.*"
-    ),
-)
+
+def store_panel():
+    """The store panel: one embed a flow, each the text above the flow drawn under it."""
+    return (
+        (
+            "# <:BrockCool:1391630483867172935> The Server Store\n"
+            f"Earn {BEAN_EMOTE} **Beans** and {TOKEN_EMOTE} **Tokens** just by being "
+            "active in the server, then spend them on **free** in-game rewards, server "
+            "perks, or even a **Brawl Pass**!\n"
+            "## <a:leonConfused:1391625863107444820> How to start\n"
+            f"1. **Clock In** with the button below for {BEAN_EMOTE} `{settings.get('clock_in')}` a day\n"
+            f"2. **Chat** to earn up to {BEAN_EMOTE} `{settings.get('chat_member'):,}` a day\n"
+            f"3. **Brew** coffee with {BREW}, then {SELL} it for {TOKEN_EMOTE}\n"
+            f"4. **Spend** both in {SHOP}"
+        ),
+        (
+            f"# {PASS_EMOTE} Brawl Pass\n"
+            f"Clocking in starts Today's Order. Each finished order is {STAMP_EMOTE} `1` "
+            f"Stamp, and `{STAMP_GOALS['brawl_pass']}` Stamps get you a **Brawl Pass**.\n"
+            f"-# {REPLY_EMOTE} *Pick a topic in the menu below to see how each part works.*"
+        ),
+    )
 
 
 def runs_staff_text(message):
@@ -262,13 +260,6 @@ class Daily(commands.Cog):
                     f"{NO_EMOTE} I couldn't send you a DM. Please make sure your DMs are open and try again."
                 )
 
-        if message.content == "-inspect" and runs_staff_text(message):
-            await start_inspection(self, message.channel)
-            try:
-                await message.delete()
-            except:
-                pass
-
         if message.content == "-supporterperks" and runs_staff_text(message):
             await message.channel.send(
                 embeds=[
@@ -319,7 +310,7 @@ class Daily(commands.Cog):
 
         if message.content == "-dailypanel" and runs_staff_text(message):
             files, embeds = [], []
-            for flow, text in enumerate(PANEL):
+            for flow, text in enumerate(store_panel()):
                 picture = await asyncio.to_thread(panel_banner, flow)
                 files.append(discord.File(io.BytesIO(picture), f"store{flow}.png"))
                 embed = discord.Embed(description=text, color=0xFCCA50)
@@ -618,7 +609,9 @@ class Daily(commands.Cog):
 
         booster_role = interaction.guild.premium_subscriber_role
         is_booster = booster_role in interaction.user.roles if booster_role else False
-        base_beans = BOOSTER_DAILY_BEANS if is_booster else DAILY_BEANS
+        base_beans = (
+            settings.get("clock_in_booster") if is_booster else settings.get("clock_in")
+        )
 
         active_effects = await self.economy.effect_manager.get_user_active_effects(
             user_id
@@ -646,10 +639,15 @@ class Daily(commands.Cog):
             and ultra_role in interaction.user.roles
             and interaction.channel.id == SERVER_STORE
         ):
-            beans_earned += ULTRA_DAILY_BONUS
+            beans_earned += settings.get("clock_in_ultra")
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        await self.economy.add_beans(user_id, beans_earned, reason="clock_in")
+        what = f"**clocked in** with a `{streak_data['current_streak']:,}`-day streak"
+        if insurance_used:
+            record.log(user_id, "Items", "kept their streak with a **Streak Shield**")
+        await self.economy.add_beans(
+            user_id, beans_earned, reason="clock_in", what=what
+        )
         order = await update_quest(
             user_id,
             interaction.guild.id,
@@ -658,7 +656,9 @@ class Daily(commands.Cog):
             chat=(chat_today(user_id), chat_limit(interaction.user, active_effects)),
         )
         if tokens_earned:
-            await self.economy.add_tokens(user_id, tokens_earned, reason="clock_in")
+            await self.economy.add_tokens(
+                user_id, tokens_earned, reason="clock_in", what=what
+            )
 
         notes = []
         if is_booster:

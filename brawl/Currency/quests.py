@@ -2,33 +2,23 @@ import datetime
 import random
 import time
 
-import discord
-from discord import app_commands
-from discord.ext import commands
-
-from brawl.Currency import events
+from brawl.Currency import events, settings
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
-    ORDER_CHAT_BEANS,
     ORDER_FILLER,
     ORDER_LABELS,
     ORDER_STATION_TASKS,
     ORDER_TASK_LEVELS,
-    QUEST_BEAN_REWARDS,
-    QUEST_BONUS_BEANS,
     STAMP_GOALS,
 )
 from brawl.Currency.db import u_daily_checkin_streaks, u_quests, u_veteran
 from brawl.Currency.guide import guide
 from brawl.Currency.helper import (
     BEAN_EMOTE,
-    MAIN_GUILD_ID,
-    NO_EMOTE,
     STAMP_EMOTE,
     YES_EMOTE,
 )
 from brawl.Currency.ladder import level_of
-from brawl.Currency.panel import notice
 from brawl.Currency.rewardcard import draw_order
 
 QUEST_TYPES = list(ORDER_LABELS)
@@ -70,7 +60,7 @@ def generate_order(level):
     if len(tasks) < ORDER_STATION_TASKS:
         tasks.append(ORDER_FILLER)
     order = {task: {"current": 0, "goal": 1} for task in tasks}
-    order["chat_earnings"] = {"current": 0, "goal": ORDER_CHAT_BEANS}
+    order["chat_earnings"] = {"current": 0, "goal": settings.get("order_chat")}
     return order
 
 
@@ -142,8 +132,8 @@ async def update_quest(
         if quest_dict:
             ref.child("quests").set(quests)
         return []
-    each, bonus = QUEST_BEAN_REWARDS["daily"], QUEST_BONUS_BEANS["daily"]
-    beans = 0
+    each, bonus = settings.get("order_task"), settings.get("order_bonus")
+    beans, done, whole = 0, [], False
     messages = Progress()
     updated = False
     moves = {quest: 0 for quest in quests} | dict(quest_dict)
@@ -161,6 +151,7 @@ async def update_quest(
         updated = True
         completed[quest] = True
         beans += each
+        done.append(label(quest, quests[quest]["goal"]))
         messages.append(
             f"{YES_EMOTE} **{label(quest, quests[quest]['goal'])}** ‎ {ARROW} ‎ "
             f"{BEAN_EMOTE} `+{each}`"
@@ -169,8 +160,7 @@ async def update_quest(
         return []
 
     if len(completed) == len(quests) and "bonus_awarded" not in data:
-        data["bonus_awarded"] = True
-        beans += bonus
+        data["bonus_awarded"] = whole = True
         messages.stamp = True
         from brawl.Currency.stampcard import TIERS, boxes, stamps
 
@@ -195,9 +185,15 @@ async def update_quest(
     ref.set(data)
 
     currency = bot.get_cog("CurrencySystem")
-    if beans and currency:
-        await currency.add_beans(user_id, beans, skip_quest_check=True, reason="order")
-    messages.beans = beans
+    for amount, what in (
+        (beans, f"worked on **Today's Order** ({', '.join(done)})"),
+        (bonus * whole, None),
+    ):
+        if amount and currency:
+            await currency.add_beans(
+                user_id, amount, skip_quest_check=True, reason="order", what=what
+            )
+    messages.beans = beans + bonus * whole
     return messages
 
 
@@ -249,111 +245,5 @@ async def report(interaction, messages):
         )
 
 
-class QuestAdmin(commands.Cog):
-    def __init__(self, bot: commands.Bot):
-        self.bot = bot
-
-    @property
-    def economy(self):
-        return self.bot.get_cog("CurrencySystem")
-
-    @app_commands.command(
-        name="update-quest", description="Update a user's quest progress (Admin only)"
-    )
-    @app_commands.describe(
-        user="Target user",
-        quest="Quest type to update",
-        amount="Amount to add to the quest",
-    )
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.cooldown(rate=1, per=10.0)
-    async def update_quest_cmd(
-        self,
-        interaction: discord.Interaction,
-        user: discord.Member,
-        quest: str,
-        amount: int,
-    ):
-        if (
-            not interaction.user.guild_permissions.administrator
-            or interaction.guild.id != MAIN_GUILD_ID
-        ):
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} You do not have permission to use this command.", "bad"
-                ),
-                ephemeral=True,
-            )
-
-        if amount <= 0:
-            return await interaction.response.send_message(
-                embed=notice(f"{NO_EMOTE} Amount must be positive.", "bad"),
-                ephemeral=True,
-            )
-
-        if quest not in QUEST_TYPES:
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} Invalid quest type. Valid types are: {', '.join(QUEST_TYPES)}",
-                    "bad",
-                ),
-                ephemeral=True,
-            )
-
-        # Call update_quest to properly track the quest completion
-        messages = await update_quest(
-            user.id, interaction.guild.id, {quest: amount}, self.bot
-        )
-
-        result = (
-            "\n".join(messages)
-            if messages
-            else f"Updated {user.mention}'s **{quest}** quest by `{amount}`."
-        )
-
-        await interaction.response.send_message(
-            embed=discord.Embed(description=result, color=discord.Color.green())
-        )
-
-    @update_quest_cmd.autocomplete("quest")
-    async def quest_autocomplete(self, interaction: discord.Interaction, current: str):
-        try:
-            # Get user ID from interaction data
-            user_id = None
-            if interaction.data and "options" in interaction.data:
-                for option in interaction.data["options"]:
-                    if option.get("name") == "user":
-                        user_id = int(option.get("value", 0))
-                        break
-
-            if not user_id:
-                return []
-
-            ref = u_quests(user_id)
-            quest_data = ref.get() or {}
-
-            quest_types_available = set(quest_data.get("daily", {}).get("quests", {}))
-            current_lower = current.lower()
-
-            options = []
-            for quest_type in sorted(quest_types_available):
-                if current_lower in quest_type.lower():
-                    options.append(
-                        app_commands.Choice(name=quest_type, value=quest_type)
-                    )
-
-            return options[:25]  # Discord limits to 25 choices
-        except Exception:
-            return []
-
-    @update_quest_cmd.error
-    async def update_quest_error(
-        self, interaction: discord.Interaction, error: Exception
-    ):
-        await interaction.response.send_message(
-            embed=notice(f"```{str(error)}```"), ephemeral=True
-        )
-
-
 async def setup(bot):
-    await bot.add_cog(QuestAdmin(bot))
+    pass

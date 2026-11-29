@@ -8,13 +8,12 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ui import Modal, TextInput
 
-from brawl.Currency import events
+from brawl.Currency import events, settings
 from brawl.Currency.card import BACKGROUND, faces, plain, render, roster
 from brawl.Currency.config import (
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
     TABLE_WINNER_STAMPS,
-    TABLE_WINNER_TOKENS,
 )
 from brawl.Currency.db import (
     g_table_kicks,
@@ -316,7 +315,9 @@ class TableSystem(commands.GroupCog, name="table"):
                     for member_id in top_table_members:
                         try:
                             await currency_cog.add_tokens(
-                                member_id, TABLE_WINNER_TOKENS, reason="table_winner"
+                                member_id,
+                                settings.get("table_tokens"),
+                                reason="table_winner",
                             )
                             from brawl.Currency.stampcard import add as add_stamps
 
@@ -340,7 +341,7 @@ class TableSystem(commands.GroupCog, name="table"):
                                                             "color"
                                                         ],
                                                         "currency": "token",
-                                                        "headline": f"+{TABLE_WINNER_TOKENS} Tokens",
+                                                        "headline": f"+{settings.get('table_tokens')} Tokens",
                                                         "more": [
                                                             (
                                                                 "kit/icon_ranked_round_token",
@@ -376,7 +377,7 @@ class TableSystem(commands.GroupCog, name="table"):
                                 f"**Table:** {top_table_data['emoji']} {top_table_data['name']}\n"
                                 f"**Weekly Beans:** {BEAN_EMOTE} {top_table_beans:,}\n"
                                 f"**Members Rewarded:** {len(top_table_members)}\n"
-                                f"**Reward:** {TABLE_WINNER_TOKENS} {TOKEN_EMOTE} Tokens and {TABLE_WINNER_STAMPS} {STAMP_EMOTE} Stamp per member"
+                                f"**Reward:** {settings.get('table_tokens')} {TOKEN_EMOTE} Tokens and {TABLE_WINNER_STAMPS} {STAMP_EMOTE} Stamp per member"
                             ),
                             color=discord.Color.gold(),
                         )

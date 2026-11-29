@@ -3,14 +3,13 @@ import time
 from discord import app_commands
 from discord.ext import commands
 
-from brawl.Currency import events, ledger, wallet
+from brawl.Currency import events, ledger, record, settings, wallet
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
     LEGACY_STAMP_GOALS,
     STAMP_BOX_EVERY,
     STAMP_BOXES,
     STAMP_GOALS,
-    STAMP_MONTHLY_LIMIT,
     STAMP_PRICE_RANGES,
     STAMP_PRICE_STREAK,
 )
@@ -68,6 +67,12 @@ def add(user_id, amount=1, day=None, source="other"):
     if paid:
         u_mega_boxes(user_id).set((u_mega_boxes(user_id).get() or 0) + paid)
         ledger.item("mega_box", dropped=paid)
+        record.log(
+            user_id,
+            "Stamp Card",
+            f"earned `{STAMP_BOX_EVERY}` **Stamps**",
+            ledger.named("mega_box", paid, got=True),
+        )
     return paid
 
 
@@ -142,10 +147,10 @@ class StampCard(commands.Cog):
                 ephemeral=True,
             )
 
-        if redeemed(interaction.guild.id) >= STAMP_MONTHLY_LIMIT:
+        if redeemed(interaction.guild.id) >= settings.get("passes"):
             return await interaction.response.send_message(
                 embed=notice(
-                    f"{NO_EMOTE} All {STAMP_MONTHLY_LIMIT} passes for this month are redeemed. "
+                    f"{NO_EMOTE} All {settings.get('passes')} passes for this month are redeemed. "
                     "Your Stamps are kept, so try again next month.",
                     "bad",
                 ),
@@ -153,7 +158,9 @@ class StampCard(commands.Cog):
             )
 
         cost = price(user_id, tier.value)
-        if not await wallet.pay(user_id, tokens=cost, reason="pass"):
+        if not await wallet.pay(
+            user_id, tokens=cost, reason="pass", what=f"redeemed **{tier.name}**"
+        ):
             _, tokens = wallet.balance(user_id)
             return await interaction.response.send_message(
                 embed=notice(
@@ -165,6 +172,7 @@ class StampCard(commands.Cog):
             )
 
         now = int(time.time())
+        await events.emit("action", user_id, text=f"redeemed **{tier.name}**")
         u_stamp_card(user_id).update({"count": count - goal, "redeemed_at": now})
         ref = g_stamp_redemptions(interaction.guild.id, get_current_month_key())
         month = ref.get() or {}
@@ -192,7 +200,7 @@ class StampCard(commands.Cog):
             "tokens": tokens,
             "left": count - goal,
             "month": month.get("count", 0) + 1,
-            "limit": STAMP_MONTHLY_LIMIT,
+            "limit": settings.get("passes"),
             "background": BACKGROUND,
         }
         await interaction.response.send_message(

@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ui import View
 
-from brawl.Currency import wallet
+from brawl.Currency import ledger, record, wallet
 from brawl.Currency.brewcard import draw_brewing, draw_sold
 from brawl.Currency.card import BACKGROUND, GOLD, GREEN, MUTED, RED, render
 from brawl.Currency.db import g_invites_member_data, sync_sell_alarm
@@ -29,6 +29,17 @@ from brawl.Currency.ladder import locked
 from brawl.Currency.panel import framed, notice, reframed
 from brawl.Currency.quests import report, update_quest
 from brawl.Currency.tutorial import BREW_STEP, hint, step_of
+
+
+def sold(name, tokens, perfect, saved, bonus):
+    """How a brew was sold, as the log says it."""
+    if not tokens:
+        return f"burnt a **{name}**"
+    return (
+        f"sold a {'perfect ' * perfect}**{name}**"
+        + ", saved from burning" * saved
+        + ", with the Master Barista bonus" * bool(bonus)
+    )
 
 
 class Brewing(commands.Cog):
@@ -59,7 +70,12 @@ class Brewing(commands.Cog):
             if beans < insurance_cost:
                 return False
 
-            await wallet.change(user_id, beans=-insurance_cost, reason="brew")
+            await wallet.change(
+                user_id,
+                beans=-insurance_cost,
+                reason="brew",
+                what=f"insured a **{ROAST_TYPES[roast_type]['name']}**",
+            )
 
         ref = self.economy._get_brew_ref(user_id)
         data = ref.get() or {}
@@ -252,7 +268,12 @@ class Brewing(commands.Cog):
 
         await interaction.response.defer(thinking=True)
 
-        new_beans, _ = await wallet.change(user_id, beans=-cost, reason="brew")
+        new_beans, _ = await wallet.change(
+            user_id,
+            beans=-cost,
+            reason="brew",
+            what=f"started a **{ROAST_TYPES[roast]['name']}**",
+        )
 
         current_time = time.time()
         brew_time = ROAST_TYPES[roast]["time"]
@@ -438,7 +459,18 @@ class Brewing(commands.Cog):
             master_bonus = max(int(base_payout * 0.5), 1)
             tokens += master_bonus
 
-        new_tokens = await self.economy.add_tokens(user_id, tokens, reason="brew")
+        what = sold(
+            payout_info["name"],
+            tokens,
+            perfect or burnt_to_perfect,
+            saved_burn,
+            master_bonus,
+        )
+        if not tokens:
+            record.log(user_id, ledger.SOURCES["brew"], what, "got nothing")
+        new_tokens = await self.economy.add_tokens(
+            user_id, tokens, reason="brew", what=what
+        )
         order = await update_quest(
             user_id, interaction.guild.id, {"brew_sells": 1}, self.bot
         )

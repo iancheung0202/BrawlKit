@@ -3,6 +3,7 @@
 import re
 from functools import lru_cache
 
+from brawl.Currency import settings
 from brawl.Currency.brewcard import TINTS, hours
 from brawl.Currency.card import (
     BLACK,
@@ -22,26 +23,18 @@ from brawl.Currency.card import (
     shade,
 )
 from brawl.Currency.config import (
-    BOOSTER_DAILY_BEANS,
     BOSS_ODDS,
     BOSS_SECONDS,
-    BOSS_VISITS,
     CHAT_BOOST_MULTIPLIER,
     CHAT_BOOSTED_REWARD,
-    CHAT_LIMITS,
     CHAT_MESSAGES,
     CHAT_REWARD,
-    CHAT_WEEKEND_MULTIPLIER,
-    DAILY_BEANS,
-    DAILY_GAMBLING_LIMITS,
     ITEM_STATIONS,
     LADDER,
     LUCKY_DAILY_CHANCE,
     ORDER_STATION_TASKS,
     ORDER_TASK_LEVELS,
     PERFECT_BREW_CHANCE,
-    QUEST_BEAN_REWARDS,
-    QUEST_BONUS_BEANS,
     REFERRAL_ACCOUNT_DAYS,
     REFERRAL_BRIDGE_STAMPS,
     REFERRAL_STEPS,
@@ -51,7 +44,6 @@ from brawl.Currency.config import (
     STAMP_BOX_EVERY,
     STAMP_BOXES,
     STAMP_GOALS,
-    STAMP_MONTHLY_LIMIT,
     STAMP_PRICE_RANGES,
     STAMP_PRICE_STREAK,
     STREAK_BEAN_MULTIPLIER,
@@ -62,16 +54,11 @@ from brawl.Currency.config import (
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
     TABLE_WINNER_STAMPS,
-    TABLE_WINNER_TOKENS,
     THERMOMETER_COOLING,
-    THERMOMETER_DAILY_TOKEN_DROPS,
     THERMOMETER_LEVELS,
     THERMOMETER_MAX,
     THERMOMETER_MESSAGE_HEAT,
-    TOPIC_BEANS,
-    ULTRA_DAILY_BONUS,
     UNLOCK_REQ,
-    WELCOME_BUTTON_REWARD,
     XP_BOOSTER_MULTIPLIER,
     XP_COOLDOWN,
     XP_PER_MESSAGE,
@@ -85,9 +72,12 @@ from brawl.Currency.stationcard import outcomes
 
 WIDTH = 900
 BACKGROUND = "gym"
-ORDER_BEANS = (1 + ORDER_STATION_TASKS) * QUEST_BEAN_REWARDS[
-    "daily"
-] + QUEST_BONUS_BEANS["daily"]
+
+
+def order_beans():
+    """Beans a whole Today's Order pays."""
+    tasks = 1 + ORDER_STATION_TASKS
+    return tasks * settings.get("order_task") + settings.get("order_bonus")
 
 
 def span(low, high):
@@ -425,8 +415,8 @@ def start_page(title="HOW THE CAFE WORKS"):
         card,
         top + 22,
         [
-            ("kit/icon_calendar", "Clock In", f"+{DAILY_BEANS:,} Beans"),
-            ("kit/icon_quest", "Today's Order", f"+{ORDER_BEANS:,} Beans"),
+            ("kit/icon_calendar", "Clock In", f"+{settings.get('clock_in'):,} Beans"),
+            ("kit/icon_quest", "Today's Order", f"+{order_beans():,} Beans"),
             ("kit/icon_ranked_round_token", "Stamp", "+1 a day", GREEN),
             (
                 "kit/icon_brawl_pass",
@@ -594,13 +584,16 @@ def beans_page():
     card.text(46, 208, "Daily limit", 15, MUTED, "la", 2)
     card.text(750, 208, "Mon to Fri", 15, MUTED, "ra", 2)
     card.text(854, 208, "Sat, Sun", 15, MUTED, "ra", 2)
-    highest = max(CHAT_LIMITS.values()) * CHAT_WEEKEND_MULTIPLIER
+    limits = {
+        key: settings.get(f"chat_{key}") for key in ("member", "booster", "ultra")
+    }
+    highest = max(limits.values()) * settings.get("chat_weekend")
     names = {"member": "Member", "booster": "Booster", "ultra": "Ultra Tier"}
     tints = {"member": GOLD, "booster": (255, 115, 250), "ultra": BLUE}
-    for row, (key, limit) in enumerate(CHAT_LIMITS.items()):
+    for row, (key, limit) in enumerate(limits.items()):
         y = 232 + row * 34
         card.text(46, y + 2, names[key], 18, WHITE, "la", 2)
-        weekend = limit * CHAT_WEEKEND_MULTIPLIER
+        weekend = limit * settings.get("chat_weekend")
         card.bar(150, y, 510, 24, weekend / highest, shade(tints[key], 0.45))
         card.bar(150, y, 510, 24, limit / highest, tints[key])
         card.text(750, y + 1, f"{limit:,}", 19, GOLD, "ra")
@@ -621,21 +614,21 @@ def beans_page():
         card.text(x + 10, top + 32, f"Day {day}", 14, GOLD if last else MUTED, "la", 2)
         if last:
             card.icon("kit/bean", x + 60, top + 52, 32)
-            beans = f"+{DAILY_BEANS * STREAK_BEAN_MULTIPLIER:,}"
+            beans = f"+{settings.get('clock_in') * STREAK_BEAN_MULTIPLIER:,}"
             card.text(x + 98, top + 54, beans, 26, GOLD)
             at = x + 110 + card.measure(beans, 26)
             card.icon("kit/token", at, top + 54, 30)
             card.text(at + 36, top + 56, f"+{span(*STREAK_TOKENS)}", 22, GOLD)
         else:
             card.icon("kit/bean", x + 8, top + 58, 20)
-            card.text(x + 30, top + 58, f"{DAILY_BEANS}", 19, WHITE)
+            card.text(x + 30, top + 58, f"{settings.get('clock_in')}", 19, WHITE)
     terms = [
-        ("", f"{DAILY_BEANS}", "base"),
-        ("", f"{BOOSTER_DAILY_BEANS}", "Booster base"),
+        ("", f"{settings.get('clock_in')}", "base"),
+        ("", f"{settings.get('clock_in_booster')}", "Booster base"),
         ("x", "2", "Daily Doubler"),
         ("x", "2", f"lucky, {percent(LUCKY_DAILY_CHANCE)}"),
         ("x", f"{STREAK_BEAN_MULTIPLIER}", f"Day {STREAK_DAYS}"),
-        ("+", f"{ULTRA_DAILY_BONUS:,}", "Ultra Tier"),
+        ("+", f"{settings.get('clock_in_ultra'):,}", "Ultra Tier"),
     ]
     card.text(46, top + 112, "How it adds up", 15, MUTED, "la", 2)
     for spot, (sign, amount, name) in enumerate(terms):
@@ -666,7 +659,7 @@ def beans_page():
         card,
         top + 24,
         [
-            ("kit/icon_quest", f"+{ORDER_BEANS:,}", "Today's Order", GOLD),
+            ("kit/icon_quest", f"+{order_beans():,}", "Today's Order", GOLD),
             ("kit/icon_xp", f"+{span(first, last)}", "each level up", GOLD),
             (
                 "kit/icon_wasabi_power_hot",
@@ -680,7 +673,7 @@ def beans_page():
                 "table quest step",
                 GOLD,
             ),
-            ("kit/icon_inbox", f"+{WELCOME_BUTTON_REWARD}", "welcome a member", GOLD),
+            ("kit/icon_inbox", f"+{settings.get('welcome')}", "welcome a member", GOLD),
         ],
         size=40,
         arrows=False,
@@ -767,7 +760,7 @@ def levels_page():
 @lru_cache
 def order_page():
     """The daily order, the Stamp it gives, and what Stamps buy."""
-    each, bonus = QUEST_BEAN_REWARDS["daily"], QUEST_BONUS_BEANS["daily"]
+    each, bonus = settings.get("order_task"), settings.get("order_bonus")
     card = page("COUNTER", "TODAY'S ORDER", 776)
     section(card, 124, 348, "THE ORDER")
     flow(
@@ -826,7 +819,7 @@ def order_page():
 
     top = 504
     section(card, top, 222, "STAMPS AND PASSES")
-    card.note(top, f"{STAMP_MONTHLY_LIMIT} passes a month for the whole server", 858)
+    card.note(top, f"{settings.get('passes')} passes a month for the whole server", 858)
     passes = (
         ("brawl_pass", "Brawl Pass", (20, 60, 170, 200)),
         ("brawl_pass_plus", "Brawl Pass Plus", (90, 40, 170, 200)),
@@ -981,7 +974,7 @@ def stations_page():
         120 + card.measure(heat, 20), 154, "each main chat message", 15, MUTED, "la", 2
     )
     drops = (
-        f"No Bean limit, {THERMOMETER_DAILY_TOKEN_DROPS} Token drops a day"
+        f"No Bean limit, {settings.get('token_drops')} Token drops a day"
         f" from Level {LADDER['thermometer'][0]}"
     )
     card.note(124, drops, 858)
@@ -1038,7 +1031,7 @@ def stations_page():
     top = 618
     section(card, top, 118, "BOSS INSPECTION", RED, WHITE)
     facts = (
-        f"{BOSS_VISITS} visits a day at any time, {BOSS_SECONDS // 60} minutes"
+        f"{settings.get('boss_visits')} visits a day at any time, {BOSS_SECONDS // 60} minutes"
         f" to press one button, from Level {LADDER['boss'][0]}"
     )
     card.note(top, facts, 858)
@@ -1080,7 +1073,7 @@ def social_page():
     x = 854
     for picture, amount in (
         ("kit/icon_ranked_round_token", TABLE_WINNER_STAMPS),
-        ("kit/token", TABLE_WINNER_TOKENS),
+        ("kit/token", settings.get("table_tokens")),
     ):
         prize = f"+{amount}"
         card.text(x, 306, prize, 26, GOLD, "ra")
@@ -1157,7 +1150,7 @@ def games_page():
 
     top = 556
     section(card, top, 134, "LIMITS")
-    plays = DAILY_GAMBLING_LIMITS
+    plays = {game: settings.get(game) for game in ("coinflip", "blackjack")}
     card.text(560, top + 24, "Member", 15, MUTED, "ra", 2)
     card.text(854, top + 24, "Ultra Tier", 15, MUTED, "ra", 2)
     lines = (
@@ -1237,8 +1230,10 @@ def teams_page():
         "la",
         2,
     )
-    card.text(854, top + 69, f"+{TOPIC_BEANS}", 22, GOLD, "ra")
-    card.icon("kit/bean", 820 - card.measure(f"+{TOPIC_BEANS}", 22), top + 70, 26)
+    card.text(854, top + 69, f"+{settings.get('topic')}", 22, GOLD, "ra")
+    card.icon(
+        "kit/bean", 820 - card.measure(f"+{settings.get('topic')}", 22), top + 70, 26
+    )
     return card.jpg().getvalue()
 
 

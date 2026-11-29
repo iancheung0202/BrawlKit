@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands
 from firebase_admin import db
 
-from brawl.Currency import ladder, ledger
+from brawl.Currency import events, ladder, ledger, record, settings
 from brawl.Currency.card import (
     ASSETS,
     GOLD,
@@ -64,6 +64,8 @@ ROOT = f"{G_ROOT}/{MAIN_GUILD_ID}/golden_bean_event"
 BEAN = "kit/golden_bean"
 EMOJI = "golden_bean"
 FALLBACK = "\U0001fad8"
+SWITCH = "golden_bean"  # staff can stop the bean being taken from /economy
+settings.SWITCHES[SWITCH] = "The Golden Bean"
 
 
 def now():
@@ -262,7 +264,9 @@ class GoldenBean(commands.Cog):
     def offer(self, message):
         """Whether this main chat message takes the bean. Never waits, so two
         messages cannot both take it."""
-        if not self.running or message.channel.id not in MAIN_CHAT_CHANNELS:
+        if settings.paused(SWITCH) or not self.running:
+            return False
+        if message.channel.id not in MAIN_CHAT_CHANNELS:
             return False
         author = message.author.id
         if self.holder is None:
@@ -301,6 +305,13 @@ class GoldenBean(commands.Cog):
 
     def give(self, message):
         self.bank()
+        if not self.holder:
+            record.log(
+                message.author.id,
+                "Golden Bean",
+                "picked up the **Golden Bean**",
+                icon=str(self.emoji),
+            )
         again = self.fell and self.fell[0] == message.author.id
         self.carried, self.fell = (self.fell[1] if again else 0), None
         self.holder, self.member = message.author.id, message.author
@@ -352,6 +363,13 @@ class GoldenBean(commands.Cog):
             held = u_mega_boxes(user_id)
             held.set((held.get() or 0) + boxes)
             ledger.item("mega_box", dropped=boxes)
+            record.log(
+                user_id,
+                "Golden Bean",
+                "took the **Golden Bean** for the first time today",
+                ledger.named("mega_box", boxes, got=True),
+                icon=str(self.emoji),
+            )
         if not boxes and stolen:
             return
         try:
@@ -495,6 +513,9 @@ class GoldenBean(commands.Cog):
         self.ref.update({"winner": self.winner})
         if not self.winner:
             return
+        await events.emit(
+            "action", self.winner, text=f"{self.emoji} won the **Golden Bean** draw"
+        )
         ((name, avatar),) = await self.people([self.winner])
         win = {
             "name": name,

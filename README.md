@@ -81,7 +81,7 @@ Members post requests for teammates from a panel. Hosts can thank teammates with
 
 ### Partnerships and staff tools
 
-The bot also manages partner servers with their panels and request threads, runs staff applications, and gives admins an `/economy` report of what each system paid in a week.
+The bot also manages partner servers with their panels and request threads, runs staff applications, and gives staff an `/economy` panel: what each system paid in a week, any member's history, and changes to a member that are logged with a reason.
 
 ### Events
 

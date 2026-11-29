@@ -1,5 +1,6 @@
 import time
 
+from brawl.Currency import settings
 from brawl.Currency.card import (
     BLUE,
     GOLD,
@@ -14,7 +15,6 @@ from brawl.Currency.card import (
     gain,
 )
 from brawl.Currency.config import (
-    DAILY_BEANS,
     ROAST_TYPES,
     TUTORIAL_BEANS,
     TUTORIAL_TOKENS,
@@ -149,7 +149,14 @@ def draw_shift(shift):
             card.tag(92 + card.measure(name, 22), y + 2, "NOW")
     card.icon("kit/token", 506, 50, 52)
     card.text(532, 108, f"+{TUTORIAL_TOKENS} Tokens", 20, GOLD, "ma")
-    card.text(532, 136, f"+{TUTORIAL_BEANS + DAILY_BEANS:,} Beans", 20, GOLD, "ma")
+    card.text(
+        532,
+        136,
+        f"+{TUTORIAL_BEANS + settings.get('clock_in'):,} Beans",
+        20,
+        GOLD,
+        "ma",
+    )
     card.text(
         532,
         168,

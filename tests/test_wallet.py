@@ -28,7 +28,12 @@ def test_change_emits_one_event_with_its_reason(cafe, monkeypatch):
     monkeypatch.setattr(events, "handlers", {"wallet": {"record": record}})
     asyncio.run(wallet.change(USER, tokens=3, reason="sell"))
     asyncio.run(wallet.change(USER))
-    assert seen == [(USER, {"beans": 0, "tokens": 3, "reason": "sell"})]
+    assert seen == [
+        (
+            USER,
+            {"beans": 0, "tokens": 3, "reason": "sell", "have": (0, 3), "what": None},
+        )
+    ]
 
 
 def test_a_failing_handler_does_not_stop_the_others(cafe, monkeypatch):

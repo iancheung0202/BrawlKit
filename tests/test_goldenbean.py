@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
-from brawl.Currency import goldenbean
+from brawl.Currency import goldenbean, record
 from brawl.Currency.db import u_mega_boxes
 from brawl.Currency.helper import MAIN_CHAT_CHANNELS
 
@@ -42,6 +42,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def event(cafe, clock):
+    record.groups.clear()
     cafe.bot.get_channel.return_value.send = AsyncMock()
     cafe.bot.get_channel.return_value.id = MAIN
     cafe.bot.get_channel.return_value.send.return_value.channel.id = MAIN
@@ -84,6 +85,8 @@ def test_a_reply_to_any_message_of_the_holder_steals_it(event):
     assert event.holder == B and event.mark == (OTHER, 7)
     asyncio.run(event.show())
     assert event.reactions == [("add", 1), ("remove", 1), ("add", 7)]
+    logged = [line[1] for group in record.groups.values() for line in group["lines"]]
+    assert logged == ["picked up the **Golden Bean**"]
 
 
 def test_a_burst_of_steals_moves_the_reaction_once(event):
@@ -501,3 +504,10 @@ def test_golden_shows_the_top_and_where_you_stand(cafe, event, clock):
     info, label = asyncio.run(buttons())
     assert info.custom_id == "golden_info" and label.disabled
     assert label.label == "Use /golden to view tickets"
+
+
+def test_staff_can_stop_the_bean_being_taken(event):
+    goldenbean.settings.pause(goldenbean.SWITCH, True)
+    assert not event.offer(said(A, 1)) and event.holder is None
+    goldenbean.settings.pause(goldenbean.SWITCH, False)
+    assert event.offer(said(A, 2))

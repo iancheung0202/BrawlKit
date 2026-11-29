@@ -1,0 +1,324 @@
+"""Writes down what happens in the economy: for each member, and in the two
+staff log channels."""
+
+import asyncio
+import time
+from collections import defaultdict
+
+import discord
+from discord.ext import commands
+from firebase_admin import db
+
+from brawl.Currency import events, wallet
+from brawl.Currency.db import G_ROOT
+from brawl.Currency.helper import (
+    BEAN_EMOTE,
+    CALENDAR_EMOTE,
+    CHAT_EMOTE,
+    COMMUNITY_EMOTE,
+    ECONOMY_ACTIONS,
+    ECONOMY_LOG,
+    EFFECT_EMOTE,
+    INVITES_EMOTE,
+    MAIN_GUILD_ID,
+    MEGA_BOX_EMOTE,
+    PASS_EMOTE,
+    QUEST_EMOTE,
+    SHOP_EMOTE,
+    STAMP_EMOTE,
+    STAR_DROP_EMOTE,
+    TABLE_EMOTE,
+    TOKEN_EMOTE,
+)
+from brawl.Utility.style import BLUE, BROWN, GOLD, GREEN, ORANGE, PURPLE, RED
+
+POST_SECONDS = 1
+QUIET_SECONDS = 3  # an action's lines wait this long for more from the same action
+LONGEST_SECONDS = 15  # and never longer than this
+NEAR_SECONDS = 10  # how old a click or message may be to have caused a line
+SAVE_SECONDS = 300
+KEPT = 50  # lines kept for each member
+LINES = 20  # lines in one log message
+EMOTES = {"beans": BEAN_EMOTE, "tokens": TOKEN_EMOTE, "stamps": STAMP_EMOTE}
+DROPS = "Star Drops and Mega Boxes"
+ICONS = {
+    "Chat": CHAT_EMOTE,
+    "Thermometer": "🌡️",
+    "Clock in": CALENDAR_EMOTE,
+    "Today's Order": QUEST_EMOTE,
+    "Level up": "⭐",
+    "Brewing": "☕",
+    "Shop": SHOP_EMOTE,
+    DROPS: STAR_DROP_EMOTE,
+    "Boss inspection": "👔",
+    "Table weekly goal": TABLE_EMOTE,
+    "Top table": TABLE_EMOTE,
+    "Invites": INVITES_EMOTE,
+    "Games": "🎲",
+    "Welcome button": INVITES_EMOTE,
+    "Topics": "💬",
+    "Team finder rep": COMMUNITY_EMOTE,
+    "First shift": "🎓",
+    "Pass redeemed": PASS_EMOTE,
+    "Stamp Card": STAMP_EMOTE,
+    "Items": EFFECT_EMOTE,
+}
+COLORS = {  # earning is green unless the system is named here
+    "Brewing": BROWN,
+    "Shop": BLUE,
+    "Pass redeemed": BLUE,
+    "Items": BLUE,
+    "Star Drops and Mega Boxes": PURPLE,
+    "Games": ORANGE,
+    "Boss inspection": RED,
+    "Golden Bean": GOLD,
+}
+INSPECT = "economy:inspect:"  # the button id, followed by the member
+QUIET = discord.AllowedMentions.none()
+
+groups = {}  # (member, their click or message), the lines it has caused so far
+places = {}  # member, when and where they last clicked or wrote
+kept = defaultdict(list)  # member, lines waiting to be saved
+totals = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+
+
+def root():
+    return db.reference(f"{G_ROOT}/{MAIN_GUILD_ID}/record")
+
+
+def member(user_id):
+    return root().child(f"members/{user_id}")
+
+
+def amounts(**changes):
+    """Changes as text, like +200 Beans; nothing for the ones that are zero."""
+    return ", ".join(
+        f"`{amount:+,}` {EMOTES[name]}" for name, amount in changes.items() if amount
+    )
+
+
+def count(week, user_id, source, **changes):
+    """Adds to what one system paid and took from one member this week."""
+    row = totals[(week, str(user_id))][source]
+    row["uses"] += 1
+    for name, amount in changes.items():
+        if amount:
+            row[name if amount > 0 else f"{name}_spent"] += abs(amount)
+
+
+def log(user_id, system, text, change="", have=None, icon=None):
+    """One thing the game did for a member, for the log channel and their history.
+
+    Lines that follow the same click or message of the member are one action,
+    so they are posted as one message. have is their wallet after it, and icon
+    is the emoji to show when the system's own is not the right one."""
+    now = time.time()
+    at, source = places.get(int(user_id), (0, None))
+    source = source if now - at <= NEAR_SECONDS else None
+    group = groups.setdefault(
+        (int(user_id), source.id if source else 0),
+        {"at": now, "lines": [], "have": None, "source": source},
+    )
+    group["last"], group["have"] = now, have or group["have"]
+    same = [line for line in group["lines"] if line[:2] == [system, text]]
+    if same and change:
+        same[0][2] = ", ".join(filter(None, (same[0][2], change)))
+    else:
+        group["lines"].append([system, text, change, icon])
+    said = f"{text}: {change}" if change else text
+    kept[str(user_id)].append({"at": int(now), "system": system, "text": said})
+
+
+def paid(user_id, source, system, what, beans=0, tokens=0, have=None):
+    """A wallet change. A staff change is left to the actions channel."""
+    if source != "staff":
+        log(user_id, system, what, amounts(beans=beans, tokens=tokens), have)
+
+
+def ready(now):
+    """Takes out the actions that have gone quiet, each with its member."""
+    done = [
+        key
+        for key, group in groups.items()
+        if now - group["last"] >= QUIET_SECONDS or now - group["at"] >= LONGEST_SECONDS
+    ]
+    return [(key[0], groups.pop(key)) for key in done]
+
+
+def written(user_id, group):
+    """A member's action as the lines of one log message."""
+    lines = [f"### <@{user_id}>"]
+    for system, text, change, icon in group["lines"]:
+        opened = system == DROPS and "Mega Box" in text
+        icon = icon or (MEGA_BOX_EMOTE if opened else ICONS.get(system, ""))
+        first = len(text) - len(text.lstrip("*"))
+        lines.append(
+            f"{icon} {text[:first]}{text[first:].capitalize()[0]}{text[first + 1:]}"
+        )
+        if change:
+            lines[-1] += f": {change}"
+    return lines
+
+
+def balance(user_id, have):
+    """The small line under a log message: the member's three currencies."""
+    beans, tokens = have or wallet.balance(user_id)
+    return (
+        f"-# **Current Balance:** `{beans:,}` {BEAN_EMOTE}, "
+        f"`{tokens:,}` {TOKEN_EMOTE}, `{stamps(user_id):,}` {STAMP_EMOTE}"
+    )
+
+
+async def found(source):
+    """A link to the public message a click or message led to, or None when
+    only the member could see it."""
+    if isinstance(source, discord.Message):
+        return source.jump_url
+    message = source.message
+    if not message or message.flags.ephemeral:
+        try:
+            message = await source.original_response()
+        except discord.DiscordException:
+            message = None
+    if not message or message.flags.ephemeral:
+        return None
+    return f"https://discord.com/channels/{source.guild_id}/{source.channel_id}/{message.id}"
+
+
+def stamps(user_id):
+    """The Stamps a member holds."""
+    from brawl.Currency import stampcard
+
+    return stampcard.stamps(user_id)
+
+
+def card(lines, color, url=None, user_id=0, foot=None):
+    """One log message: its lines in a box, a button to where it happened, one
+    that opens the member in the staff panel, and a small line under them."""
+    ui = discord.ui
+    buttons = [ui.Button(label="Open", url=url)] if url else []
+    if user_id:
+        buttons.insert(0, ui.Button(label="Inspect", custom_id=f"{INSPECT}{user_id}"))
+    parts = [ui.TextDisplay("\n".join(lines))]
+    if buttons:
+        parts.append(ui.ActionRow(*buttons))
+    if foot:
+        parts.append(ui.TextDisplay(foot))
+    view = ui.LayoutView(timeout=None)
+    view.add_item(ui.Container(*parts, accent_color=color))
+    return view
+
+
+def save():
+    """Adds what was written since the last save to each member's record."""
+    for user_id in {*kept, *(user for _, user in totals)}:
+        ref = member(user_id)
+        saved = ref.get() or {}
+        history = [*(saved.get("lines") or []), *kept.pop(user_id, [])][-KEPT:]
+        weeks = saved.get("weeks") or {}
+        for week, user in [key for key in totals if key[1] == user_id]:
+            for source, row in totals.pop((week, user)).items():
+                old = weeks.setdefault(week, {}).setdefault(source, {})
+                for name, amount in row.items():
+                    old[name] = old.get(name, 0) + amount
+        ref.set({"lines": history, "weeks": weeks})
+
+
+def history(user_id):
+    """A member's latest lines, newest first, the unsaved ones included."""
+    saved = member(user_id).child("lines").get() or []
+    return [*saved, *kept.get(str(user_id), [])][::-1]
+
+
+def week(user_id, week):
+    """What each system paid and took from a member in one week."""
+    saved = member(user_id).child(f"weeks/{week}").get() or {}
+    rows = {source: dict(row) for source, row in saved.items()}
+    for source, row in totals.get((week, str(user_id)), {}).items():
+        old = rows.setdefault(source, {})
+        for name, amount in row.items():
+            old[name] = old.get(name, 0) + amount
+    return rows
+
+
+class Record(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self.saved_at = time.time()
+        self.task = bot.loop.create_task(self.loop())
+        events.listen("action", self.action)
+        events.listen("top_table_paid", self.on_top_table_paid)
+
+    async def on_top_table_paid(self, _, week):
+        await self.action(0, f"The **top table** was paid for the week of {week}")
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction):
+        places[interaction.user.id] = (time.time(), interaction)
+
+    @commands.Cog.listener()
+    async def on_message(self, message):
+        if message.guild and not message.author.bot:
+            places[message.author.id] = (time.time(), message)
+
+    def cog_unload(self):
+        self.task.cancel()
+        save()
+
+    async def loop(self):
+        await self.bot.wait_until_ready()
+        while not self.bot.is_closed():
+            await asyncio.sleep(POST_SECONDS)
+            try:
+                await self.post()
+            except Exception as error:
+                print(f"Failed to post the economy log: {error}")
+
+    async def send(self, channel_id, lines, color, url=None, user_id=0, foot=None):
+        channel = self.bot.get_channel(channel_id)
+        if channel:
+            await channel.send(
+                view=card(lines, color, url, user_id, foot),
+                allowed_mentions=QUIET,
+            )
+
+    async def post(self, now=None):
+        """Sends each finished action as one message, and saves every five minutes."""
+        now = now or time.time()
+        for user in [user for user, (at, _) in places.items() if now - at > 60]:
+            del places[user]
+        for user, group in ready(now):
+            url = group["source"] and await found(group["source"])
+            rows = group["lines"]
+            color = COLORS.get(rows[0][0], GREEN)
+            foot = balance(user, group["have"])
+            for start in range(0, len(rows), LINES):
+                part = {**group, "lines": rows[start : start + LINES]}
+                await self.send(
+                    ECONOMY_LOG, written(user, part), color, url, user, foot
+                )
+        if now - self.saved_at >= SAVE_SECONDS:
+            self.saved_at = now
+            await asyncio.to_thread(save)
+
+    async def action(
+        self, user_id, text, by=None, why=None, detail=None, url=None, color=GOLD
+    ):
+        """Something a person decided, or a notable thing, for the actions channel.
+
+        user_id is the member it was about, or 0; by is the staff member, and
+        text then starts with what they did."""
+        who = by.mention if by else f"<@{user_id}>" if user_id else ""
+        entry = {"at": int(time.time()), "text": f"{who} {text}".strip()}
+        entry.update({"by": by.id} if by else {}, **({"why": why} if why else {}))
+        if user_id:
+            entry["member"] = user_id
+            kept[str(user_id)].append({**entry, "system": "Staff" if by else "Cafe"})
+        root().child("actions").push().set(entry)
+        lines = [entry["text"], detail, why and f"**Reason:** {why}"]
+        lines = [line for line in lines if line]
+        await self.send(ECONOMY_ACTIONS, lines, color, url, user_id)
+
+
+async def setup(bot):
+    await bot.add_cog(Record(bot))

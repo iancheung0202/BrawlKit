@@ -100,7 +100,7 @@ def test_an_effect_item_keeps_its_own_icon(cafe):
     from brawl.Currency.dropcard import picture
     from brawl.Currency.helper import STORE_ITEMS
 
-    reward = asyncio.run(gacha.give_effect(USER, 1))
+    reward = asyncio.run(gacha.give_effect(USER, 1, "a Star Drop"))
     assert reward["kind"] == "effect"
     assert picture(reward) == f"items/{reward['item']}"
     missing = [item for item in STORE_ITEMS if item_icon(item) == "items/effect"]

@@ -1,7 +1,8 @@
 import random
 import time
 
-from brawl.Currency.config import THERMOMETER_DAILY_TOKEN_DROPS, THERMOMETER_LEVELS
+from brawl.Currency import settings
+from brawl.Currency.config import THERMOMETER_LEVELS
 from brawl.Currency.db import (
     g_shop_effects,
     u_thermometer_beans,
@@ -56,7 +57,7 @@ def drops_today(user_id):
 def take_drop(user_id, amount=None):
     """Counts one Token drop; returns its number today, or 0 at the limit."""
     amounts, resets = drops(user_id)
-    if len(amounts) >= THERMOMETER_DAILY_TOKEN_DROPS:
+    if settings.paused("token_drops") or len(amounts) >= settings.get("token_drops"):
         return 0
     amounts.append(amount)
     u_thermometer_cooldown(user_id).set(

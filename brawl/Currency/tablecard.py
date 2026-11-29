@@ -1,3 +1,4 @@
+from brawl.Currency import settings
 from brawl.Currency.card import (
     BLACK,
     GOLD,
@@ -15,7 +16,6 @@ from brawl.Currency.config import (
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
     TABLE_WINNER_STAMPS,
-    TABLE_WINNER_TOKENS,
 )
 
 QUEST = TABLE_QUEST_TYPES["bean_collector"]
@@ -66,7 +66,7 @@ def top_prize(card, y):
     x -= card.measure("each", 13) + 10
     for picture, amount in (
         ("kit/icon_ranked_round_token", TABLE_WINNER_STAMPS),
-        ("kit/token", TABLE_WINNER_TOKENS),
+        ("kit/token", settings.get("table_tokens")),
     ):
         card.text(x, y - 2, f"+{amount}", 17, GOLD, "ra")
         x -= card.measure(f"+{amount}", 17) + 26

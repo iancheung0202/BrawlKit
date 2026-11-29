@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 from discord import app_commands
 
-from brawl.Currency import quests
+from brawl.Currency import quests, settings
 from brawl.Currency.helper import ROAST_TYPES
 from tests.conftest import text
 
@@ -116,9 +116,7 @@ def test_first_brew_completes_the_daily_brew_quest(cafe, monkeypatch):
     user(cafe, "balance").set({"Beans": 5000})
     brew(cafe)
     spent = ROAST_TYPES["light"]["cost"]
-    earned = sum(quests.QUEST_BEAN_REWARDS.values()) + sum(
-        quests.QUEST_BONUS_BEANS.values()
-    )
+    earned = settings.get("order_task") + settings.get("order_bonus")
     assert user(cafe, "balance/Beans").get() == 5000 - spent + earned
 
 
@@ -142,3 +140,14 @@ def test_the_first_tutorial_brew_is_free_ready_and_insured(cafe):
 def brew_again(cafe):
     user(cafe, "inventory/brews/active_brew").delete()
     return text(brew(cafe).response.send_message.call_args)
+
+
+def test_the_log_says_how_a_brew_was_sold():
+    from brawl.Currency.brewing import sold
+
+    assert sold("Dark Roast", 0, False, False, 0) == "burnt a **Dark Roast**"
+    assert sold("Dark Roast", 4, False, False, 0) == "sold a **Dark Roast**"
+    assert sold("Dark Roast", 9, True, True, 2) == (
+        "sold a perfect **Dark Roast**, saved from burning, "
+        "with the Master Barista bonus"
+    )

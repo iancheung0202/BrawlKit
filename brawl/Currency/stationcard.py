@@ -2,6 +2,7 @@ import time
 
 from PIL import Image
 
+from brawl.Currency import settings
 from brawl.Currency.card import (
     BLACK,
     BLUE,
@@ -22,7 +23,6 @@ from brawl.Currency.card import (
 from brawl.Currency.config import (
     BOSS_ODDS,
     BOSS_SECONDS,
-    THERMOMETER_DAILY_TOKEN_DROPS,
     THERMOMETER_LEVELS,
     THERMOMETER_MAX,
 )
@@ -71,7 +71,7 @@ def figure(card, picture, x, y, text="", on=True, size=30):
 
 def drop_row(card, x, y, drops, size=30):
     """The day's Token drops: each one had shows its Tokens, the rest are faint."""
-    for spot in range(THERMOMETER_DAILY_TOKEN_DROPS):
+    for spot in range(settings.get("token_drops")):
         had = spot < len(drops)
         text = str(drops[spot]) if had and drops[spot] else ""
         x = figure(card, "kit/token", x, y, text, had, size) + (16 if text else 10)
@@ -127,7 +127,7 @@ def heat_panel(card, y, cup):
     figure(card, "kit/bean", left, y + 37, f"+{cup['beans']:,}")
     drop_row(card, left + 218, y + 37, drops)
     card.text(left, y + 72, "Arrives once a minute", 12, MUTED, "la", 2)
-    had = f"{len(drops)} of {THERMOMETER_DAILY_TOKEN_DROPS} today"
+    had = f"{len(drops)} of {settings.get('token_drops')} today"
     card.text(left + 218, y + 72, had, 12, MUTED, "la", 2)
     heat_bar(card, 36, y + 96, 568, heat, tint)
 
@@ -214,7 +214,7 @@ def draw_token_drop(drop):
     amount = drop["amount"]
     card.text(122, 42, f"+{amount} Token{'s' * (amount != 1)}", 26, GOLD)
     x = drop_row(card, 122, 86, drop["drops"], 24)
-    count = f"{len(drop['drops'])} of {THERMOMETER_DAILY_TOKEN_DROPS} today"
+    count = f"{len(drop['drops'])} of {settings.get('token_drops')} today"
     card.text(x + 4, 91, count, 14, MUTED, "la", 2)
     card.text(604, 46, "You have", 13, MUTED, "ra", 2)
     have = f"{drop['tokens']:,}"

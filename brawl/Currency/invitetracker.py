@@ -5,9 +5,9 @@ import random
 import time
 
 import discord
-from discord import app_commands
 from discord.ext import commands
 
+from brawl.Currency import settings
 from brawl.Currency.card import render
 from brawl.Currency.config import WELCOME_TOKEN_CHANCE
 from brawl.Currency.db import (
@@ -21,15 +21,23 @@ from brawl.Currency.helper import (
     GENERAL_CHAT,
     INVITE_LOG,
     MAX_BUTTON_WELCOMES,
-    NO_EMOTE,
     TOKEN_EMOTE,
-    WELCOME_BUTTON_REWARD,
     YES_EMOTE,
     get_current_month_key,
 )
 from brawl.Currency.invitecard import draw_invitees, invited_by, invitees, month_name
 from brawl.Currency.panel import framed, notice
 from brawl.Currency.tutorial import TutorialManager, hint, shift
+
+
+def add_invites(guild_id, user_id, amount):
+    """Changes a member's invites for this month and returns how many count now."""
+    ref = g_invites_monthly(guild_id, get_current_month_key(), user_id)
+    data = ref.get() or {"total": 0, "left": 0, "valid": 0}
+    data["total"] = max(data["total"] + amount, 0)
+    data["valid"] = max(data["valid"] + amount, 0)
+    ref.set(data)
+    return data["valid"]
 
 
 class WelcomeView(discord.ui.View):
@@ -82,7 +90,7 @@ class WelcomeView(discord.ui.View):
             if currency_cog:
                 await currency_cog.add_beans(
                     interaction.user.id,
-                    WELCOME_BUTTON_REWARD,
+                    settings.get("welcome"),
                     skip_quest_check=True,
                     reason="welcome",
                 )
@@ -94,7 +102,7 @@ class WelcomeView(discord.ui.View):
                     lucky = f" and a lucky {TOKEN_EMOTE} **1 Token**"
                 await interaction.response.send_message(
                     embed=discord.Embed(
-                        description=f"🎉 Thanks for welcoming {self.member.mention}! You earned <:StarrBean:1393442086279315456> **{WELCOME_BUTTON_REWARD} Beans**{lucky}",
+                        description=f"🎉 Thanks for welcoming {self.member.mention}! You earned <:StarrBean:1393442086279315456> **{settings.get('welcome')} Beans**{lucky}",
                         color=discord.Color.green(),
                     ),
                     ephemeral=True,
@@ -326,39 +334,6 @@ class InviteTracker(commands.Cog):
                 f"{member.name} left the server. They joined using the vanity invite."
             )
         ref_mapping.delete()
-
-    @app_commands.command(
-        name="addinvites", description="Add invites to a user (Admin only)"
-    )
-    @app_commands.describe(
-        user="User to add invites to", amount="Number of invites to add"
-    )
-    @app_commands.default_permissions(administrator=True)
-    async def add_invites(
-        self, interaction: discord.Interaction, user: discord.User, amount: int
-    ):
-        if interaction.guild.id != self.tracked_guild_id:
-            return await interaction.response.send_message(
-                embed=notice("🚫 You can't use this here."), ephemeral=True
-            )
-        if amount <= 0:
-            return await interaction.response.send_message(
-                embed=notice(f"{NO_EMOTE} Amount must be positive.", "bad"),
-                ephemeral=True,
-            )
-        current_month = get_current_month_key()
-        ref = g_invites_monthly(interaction.guild.id, current_month, user.id)
-        data = ref.get() or {"total": 0, "left": 0, "valid": 0}
-        data["total"] += amount
-        data["valid"] += amount
-        ref.set(data)
-        await interaction.response.send_message(
-            embed=notice(
-                f"{YES_EMOTE} Added **{amount}** invites to {user.mention} for {current_month}",
-                "good",
-            ),
-            ephemeral=True,
-        )
 
 
 class InviteeProgressView(discord.ui.View):

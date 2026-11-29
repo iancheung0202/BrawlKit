@@ -4,14 +4,12 @@ import time
 import discord
 from discord.ui import View
 
-from brawl.Currency import ledger
+from brawl.Currency import ledger, record, settings
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
     BOSS_GAP_HOURS,
-    BOSS_HALF_VISITS,
     BOSS_ODDS,
     BOSS_SECONDS,
-    BOSS_VISITS,
 )
 from brawl.Currency.db import (
     g_boss_inspection,
@@ -38,10 +36,10 @@ def plan(midnight):
     """The day's visit times: the same number in each half of the UTC day,
     each a random gap after the one before it."""
     low, high = (hours * HOUR for hours in BOSS_GAP_HOURS)
-    times = []
-    for start in (midnight, midnight + HALF):
+    times, half = [], settings.get("boss_visits") // 2
+    for start in (midnight, midnight + HALF) if half else ():
         while True:
-            gaps = [random.uniform(low, high) for _ in range(BOSS_HALF_VISITS - 1)]
+            gaps = [random.uniform(low, high) for _ in range(half - 1)]
             first = start + random.uniform(0, HALF - sum(gaps) - 1)
             if sum(gaps) < HALF and (not times or first - times[-1] >= low):
                 break
@@ -81,7 +79,7 @@ def visits(user_id, guild_id):
     got = mine.get("got", {}) if mine.get("day") == get_current_date_key() else {}
     return [
         got.get(f"visit{spot}", "missed") if spot < came else None
-        for spot in range(BOSS_VISITS)
+        for spot in range(settings.get("boss_visits"))
     ]
 
 
@@ -154,6 +152,12 @@ class BossInspectionView(View):
             if ref:
                 ref(user.id).set((ref(user.id).get() or 0) + 1)
                 ledger.item(outcome, dropped=1)
+            record.log(
+                user.id,
+                ledger.SOURCES["boss"],
+                "faced the **boss**",
+                ledger.named(outcome, got=True) if ref else "got nothing",
+            )
             result = {
                 "background": BACKGROUND,
                 "outcome": outcome,

@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from brawl.Currency import heat, ledger
+from brawl.Currency import heat, ledger, record
 from brawl.Currency.card import BACKGROUND, item_icon, render
 from brawl.Currency.db import sync_sell_alarm, sync_shop_effects, u_bag, u_shop_effects
 from brawl.Currency.guide import guide
@@ -56,6 +56,7 @@ async def start(bot, user_id, guild_id, item):
     await STORE_ITEMS[item]["effect"](user_id)
     u_bag(user_id, item).delete()
     ledger.item(item, used=1)
+    record.log(user_id, "Items", f"used {ledger.named(item)}")
     economy = bot.get_cog("CurrencySystem")
     if item == "sell_alarm":
         brew = await economy.get_active_brew(user_id)

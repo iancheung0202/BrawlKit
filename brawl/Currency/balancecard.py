@@ -4,6 +4,7 @@ import time
 
 from PIL import Image, ImageDraw
 
+from brawl.Currency import settings
 from brawl.Currency.card import (
     ASSETS,
     BLACK,
@@ -25,7 +26,6 @@ from brawl.Currency.card import (
     plain,
 )
 from brawl.Currency.config import (
-    BOSS_VISITS,
     LADDER,
     REFERRAL_MASTER_SELLS,
     REFERRAL_STEPS,
@@ -35,12 +35,10 @@ from brawl.Currency.config import (
     STAMP_BOX_EVERY,
     STAMP_BOXES,
     STAMP_GOALS,
-    STAMP_MONTHLY_LIMIT,
     STAMP_PRICE_RANGES,
     STAMP_PRICE_STREAK,
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
-    TOPIC_BEANS,
 )
 from brawl.Currency.helper import STORE_ITEMS
 from brawl.Currency.itemcard import HELD, ends, plural
@@ -203,7 +201,7 @@ def draw_stamps(member):
     card.panel(26, 28, 848, 184)
     card.tag(42, 16, "STAMP CARD")
     redeemed = (
-        f"{member['redeemed']} of {STAMP_MONTHLY_LIMIT} passes"
+        f"{member['redeemed']} of {settings.get('passes')} passes"
         " redeemed by the server this month"
     )
     card.text(854, 8, redeemed, 13, MUTED, "ra", 2)
@@ -299,7 +297,8 @@ def draw_boss(card, y, visits, locked):
         timer(card, y, f"Cycle restarts in {clock(86400 - time.time() % 86400)}")
     card.panel(16, y, 608, 88, (96, 20, 30, 215))
     card.tag(32, y - 12, "BOSS INSPECTION", RED, WHITE)
-    step = 568 / BOSS_VISITS
+    spots = settings.get("boss_visits") or 1
+    step = 568 / spots
     card.draw.line(
         [
             ((36 + step / 2) * SCALE, (y + 36) * SCALE),
@@ -308,7 +307,7 @@ def draw_boss(card, y, visits, locked):
         fill=(255, 255, 255, 50),
         width=3 * SCALE,
     )
-    for spot in range(BOSS_VISITS):
+    for spot in range(spots):
         x = 36 + step * (spot + 0.5)
         got = visits[spot] if spot < len(visits) else None
         if got in BOSS_GOT:
@@ -524,7 +523,7 @@ def draw_teams(member):
     figure(card, 344, y, "kit/icon_chat", f"{member['topics']:,}", "approved")
     card.text(604, y + 23, "each topic", 13, MUTED, "ra", 2)
     x = 596 - card.measure("each topic", 13)
-    pay(card, x, y + 22, [("kit/bean", f"+{TOPIC_BEANS}")], 15)
+    pay(card, x, y + 22, [("kit/bean", f"+{settings.get('topic')}")], 15)
     return card.jpg()
 
 

@@ -106,11 +106,11 @@ def test_a_dropped_item_goes_to_the_bag_and_is_not_dropped_twice(cafe, monkeypat
     got = set()
     ledger.items.clear()
     for _ in bag.TIMED:
-        reward = asyncio.run(gacha.give_effect(USER, MAIN_GUILD_ID))
+        reward = asyncio.run(gacha.give_effect(USER, MAIN_GUILD_ID, "a Mega Box"))
         assert reward["note"] == "Start it with /use"
         got.add(reward["item"])
     assert got == set(bag.TIMED) == set(bag.held(USER))
     assert not u_shop_effects(USER).get()
-    spare = asyncio.run(gacha.give_effect(USER, MAIN_GUILD_ID))
+    spare = asyncio.run(gacha.give_effect(USER, MAIN_GUILD_ID, "a Mega Box"))
     assert spare["note"] == "in place of an effect item"
     assert all(counted(item) == [0, 1, 0] for item in bag.TIMED)

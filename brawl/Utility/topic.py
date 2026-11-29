@@ -8,8 +8,7 @@ from discord.ext import commands
 from discord.ui import Button, Modal, TextInput, View
 from firebase_admin import db
 
-from brawl.Currency import wallet
-from brawl.Currency.config import TOPIC_BEANS
+from brawl.Currency import events, settings, wallet
 from brawl.Currency.guide import guide
 from brawl.Currency.helper import (
     BEAN_EMOTE,
@@ -246,11 +245,15 @@ def topic_embed():
 
 class AddModal(Modal, title="Suggest a topic"):
     text = TextInput(
-        label=f"Your question ({TOPIC_BEANS} Beans if approved)",
+        label="Your question",
         placeholder="Which brawler would run the best cafe?",
         min_length=10,
         max_length=150,
     )
+
+    def __init__(self):
+        super().__init__()
+        self.text.label = f"Your question ({settings.get('topic')} Beans if approved)"
 
     async def on_submit(self, interaction: discord.Interaction):
         waiting = (db.reference(PENDING).get() or {}).values()
@@ -292,7 +295,7 @@ class AddModal(Modal, title="Suggest a topic"):
         await interaction.response.send_message(
             embed=notice(
                 f"{YES} Sent to staff. If they approve it, it joins `/topic` with "
-                f"your name and you get {BEAN_EMOTE} `{TOPIC_BEANS}`.",
+                f"your name and you get {BEAN_EMOTE} `{settings.get('topic')}`.",
                 "good",
             ),
             ephemeral=True,
@@ -324,7 +327,7 @@ class EditModal(Modal, title="Edit the topic"):
 async def tell(interaction: discord.Interaction, topic: dict, approved: bool):
     """DM the member how their suggestion went. Closed DMs are skipped."""
     card = draw_topic(
-        {"approved": approved, "text": topic["text"], "beans": TOPIC_BEANS}
+        {"approved": approved, "text": topic["text"], "beans": settings.get("topic")}
     )
     guild = interaction.guild
     try:
@@ -357,15 +360,26 @@ class ReviewView(View):
         embed.color = GREEN if approved else RED
         if approved:
             db.reference(APPROVED).push().set(topic)
-            await wallet.change(topic["user"], beans=TOPIC_BEANS, reason="topic")
+            await wallet.change(
+                topic["user"], beans=settings.get("topic"), reason="topic"
+            )
             embed.description += (
                 f"\n{YES} Approved by {interaction.user.mention}, "
-                f"paid {BEAN_EMOTE} `{TOPIC_BEANS}`"
+                f"paid {BEAN_EMOTE} `{settings.get('topic')}`"
             )
         else:
             db.reference(REJECTED).push().set({"user": topic["user"]})
             embed.description += f"\n{NO} Turned down by {interaction.user.mention}"
         await interaction.response.edit_message(embed=embed, view=None)
+        await events.emit(
+            "action",
+            topic["user"],
+            text=f"{'approved' if approved else 'turned down'} a **topic** from <@{topic['user']}>",
+            by=interaction.user,
+            detail=topic["text"],
+            url=interaction.message.jump_url,
+            color=GOLD if approved else RED,
+        )
         await tell(interaction, topic, approved)
 
     @discord.ui.button(

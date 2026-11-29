@@ -15,8 +15,6 @@ from brawl.Milestone.milestone import in_cafe
 from brawl.TeamFinder.reputationSystem import (
     LIKE,
     ReputationView,
-    add_rep,
-    get_totals,
     status_embed,
     thank,
 )
@@ -635,25 +633,6 @@ class TeamFind(commands.GroupCog, name="teamfind"):
     async def reputation(self, interaction: discord.Interaction):
         await interaction.response.send_message(
             embed=status_embed(), view=ReputationView(), ephemeral=True
-        )
-
-    @app_commands.command(name="giverep", description="Add or take rep from a member")
-    @app_commands.describe(
-        user="Whose rep to change", amount="Rep to add, or a negative number to take"
-    )
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def giverep(
-        self, interaction: discord.Interaction, user: discord.Member, amount: int
-    ):
-        roles = await add_rep(user, amount)
-        earned = "".join(f" They earned {role.mention}." for role in roles)
-        await interaction.response.send_message(
-            embed=notice(
-                f"{YES} {user.mention} now has {LIKE} "
-                f"`{get_totals().get(user.id, 0)}` rep.{earned}",
-                "good",
-            ),
-            ephemeral=True,
         )
 
 

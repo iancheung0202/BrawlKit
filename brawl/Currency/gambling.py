@@ -6,13 +6,12 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ui import View
 
-from brawl.Currency import wallet
+from brawl.Currency import ledger, record, settings, wallet
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.db import u_gambling_limits
 from brawl.Currency.gamecard import DECK, draw_blackjack, draw_coinflip, total
 from brawl.Currency.helper import (
     BEAN_EMOTE,
-    DAILY_GAMBLING_LIMITS,
     MAIN_GUILD_ID,
     NO_EMOTE,
     ULTRA_TIER_ROLE_ID,
@@ -52,6 +51,18 @@ def beans_of(amount):
     return f"{amount:,} Beans"
 
 
+ENDED = {"good": "won at", "even": "got Beans back at", "bad": "lost at"}
+
+
+async def settle(user_id, game, tone, payout):
+    """Pays a finished round and writes how it ended in the log."""
+    what = f"{ENDED[tone]} **{NAMES[game]}**"
+    if payout:
+        await wallet.change(user_id, beans=payout, reason="games", what=what)
+    else:
+        record.log(user_id, ledger.SOURCES["games"], what)
+
+
 class Game(View):
     """What both games share: one player, one bet, one card that redraws."""
 
@@ -87,8 +98,7 @@ class Game(View):
         """Pays out, shows the result and offers another round at the same bet."""
         self.over = True
         self.stop()
-        if payout:
-            await wallet.change(self.user_id, beans=payout, reason="games")
+        await settle(self.user_id, self.name, tone, payout)
         view = PlayAgain(self.cog, self.user_id, self.name, self.bet)
         await interaction.response.edit_message(
             attachments=[await self.file(tone, headline, line)], view=view
@@ -96,7 +106,7 @@ class Game(View):
         view.message = await interaction.original_response()
 
     async def warn(self, interaction):
-        limit = DAILY_GAMBLING_LIMITS[self.name]
+        limit = settings.get(self.name)
         await interaction.response.send_message(
             embed=discord.Embed(
                 title="Play responsibly",
@@ -220,7 +230,12 @@ class Blackjack(Game):
         label="Double Down", style=discord.ButtonStyle.red, emoji="💵", row=0
     )
     async def double_down(self, interaction: discord.Interaction, button):
-        if not await wallet.pay(self.user_id, beans=self.bet, reason="games"):
+        if not await wallet.pay(
+            self.user_id,
+            beans=self.bet,
+            reason="games",
+            what="doubled down at **blackjack**",
+        ):
             return await interaction.response.send_message(
                 embed=notice(
                     f"{NO_EMOTE} Doubling down costs {BEAN_EMOTE} `{self.bet:,}` more, "
@@ -308,7 +323,7 @@ class Gambling(commands.Cog):
         user_id, ultra = interaction.user.id, self.is_ultra(interaction.user)
         plays = u_gambling_limits(user_id, get_current_date_key())
         played = (plays.get() or {}).get(game, 0)
-        limit = DAILY_GAMBLING_LIMITS[game] * (2 if ultra else 1)
+        limit = settings.get(game) * (2 if ultra else 1)
         highest = ULTRA_MAX_BET if ultra else MAX_BET
         beans = wallet.balance(user_id)[0]
         if played >= limit:
@@ -327,7 +342,9 @@ class Gambling(commands.Cog):
                 f"You have {BEAN_EMOTE} `{beans:,}` and the bet is `{bet:,}`."
             )
         else:
-            await wallet.pay(user_id, beans=bet, reason="games")
+            await wallet.pay(
+                user_id, beans=bet, reason="games", what=f"bet on **{NAMES[game]}**"
+            )
             plays.update({game: played + 1})
             return True
         await interaction.followup.send(
@@ -348,8 +365,7 @@ class Gambling(commands.Cog):
         result = game.opening()
         if result:
             *words, payout = result
-            if payout:
-                await wallet.change(game.user_id, beans=payout, reason="games")
+            await settle(game.user_id, "blackjack", words[0], payout)
             game.over = True
             view = PlayAgain(self, game.user_id, "blackjack", bet)
             view.message = await interaction.followup.send(

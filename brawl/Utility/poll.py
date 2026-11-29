@@ -24,10 +24,11 @@ from discord.ext import commands
 from discord.ui import Button, Modal, TextInput, View
 from firebase_admin import db
 
+from brawl.Currency import events, settings
 from brawl.Currency.card import render
 from brawl.Currency.chat import effortful, face, paid
 from brawl.Currency.guide import guide
-from brawl.Currency.helper import MAIN_GUILD_ID, POLL_CHANNEL, POLL_ROLE, TOPIC_REVIEW
+from brawl.Currency.helper import MAIN_GUILD_ID, POLL_CHANNEL, POLL_REVIEW, POLL_ROLE
 from brawl.Currency.quests import order_guide, update_quest
 from brawl.Currency.rewardcard import draw_paid
 from brawl.Utility import api, topicmatch
@@ -202,7 +203,24 @@ class EditModal(Modal, title="Edit the poll"):
             return
         plan.update(text=self.text.value.strip(), answers=answers, tried=True)
         db.reference(ROOT).child("next").set(plan)
+        await told(interaction, "edited", plan)
         await interaction.response.edit_message(embed=review_embed(plan))
+
+
+async def told(interaction, what, plan):
+    """Writes a change to tomorrow's poll in the staff actions log."""
+    await events.emit(
+        "action",
+        0,
+        text=(
+            f"{what} tomorrow's **daily poll**"
+            if interaction
+            else f"The **daily poll** was {what}"
+        ),
+        by=interaction and interaction.user,
+        detail=plan["text"],
+        url=interaction and interaction.message and interaction.message.jump_url,
+    )
 
 
 class ReviewView(View):
@@ -226,6 +244,7 @@ class ReviewView(View):
             return
         plan["approved"] = interaction.user.id
         db.reference(ROOT).child("next").set(plan)
+        await told(interaction, "approved", plan)
         await interaction.response.edit_message(embed=review_embed(plan))
 
     @discord.ui.button(
@@ -253,6 +272,7 @@ class ReviewView(View):
         }
         plan.update(text=text, user=user)
         db.reference(ROOT).child("next").set(plan)
+        await told(interaction, "swapped the topic of", plan)
         await interaction.response.edit_message(embed=review_embed(plan))
         polls.write(plan)
 
@@ -278,6 +298,8 @@ class Polls(commands.Cog):
 
     async def tick(self):
         """Posts today's poll once, then gets tomorrow's ready for staff."""
+        if settings.paused("poll"):
+            return
         plan = self.ref.child("next").get() or {}
         if not self.live and not plan:
             return await self.plan(day(), time.time() + FIRST_WAIT, first=True)
@@ -294,7 +316,7 @@ class Polls(commands.Cog):
 
     async def plan(self, date, at, **more):
         """Picks a topic, shows it to staff, and starts the research."""
-        channel = self.bot.get_channel(TOPIC_REVIEW)
+        channel = self.bot.get_channel(POLL_REVIEW)
         if channel is None:
             return
         text, user = pick()
@@ -325,7 +347,7 @@ class Polls(commands.Cog):
             now["text"] = question or now["text"]
         self.ref.child("next").set(now)
         try:
-            channel = self.bot.get_channel(TOPIC_REVIEW)
+            channel = self.bot.get_channel(POLL_REVIEW)
             message = channel.get_partial_message(plan["review"])
             await message.edit(embed=review_embed(now))
         except (discord.HTTPException, AttributeError):
@@ -362,9 +384,11 @@ class Polls(commands.Cog):
         self.ref.child("live").set(self.live)
         self.ref.child("used").push().set(plan["text"])
         if plan.get("review"):
+            if not plan.get("approved"):
+                await told(None, "auto posted, no staff approved it", plan)
             plan["posted"] = True
             await self.close(
-                TOPIC_REVIEW, plan["review"], embed=review_embed(plan), view=None
+                POLL_REVIEW, plan["review"], embed=review_embed(plan), view=None
             )
         thread = await sent.create_thread(
             name=plan["text"][:100], auto_archive_duration=1440

@@ -1,3 +1,4 @@
+from brawl.Currency import settings
 from brawl.Currency.config import HOME, HOW, LADDER
 from brawl.Currency.db import u_veteran
 from brawl.Currency.helper import NO_EMOTE
@@ -25,6 +26,8 @@ def lock_line(station, level):
 
 async def locked(interaction, station):
     user_id, guild_id = interaction.user.id, interaction.guild.id
+    if station in settings.SWITCHES and await settings.closed(interaction, station):
+        return True
     if await unlocked(interaction.client, user_id, guild_id, station):
         return False
     level = await level_of(interaction.client, user_id, guild_id)

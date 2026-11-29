@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from brawl.Currency import ledger, wallet
+from brawl.Currency import events, ledger, record, settings, wallet
 from brawl.Currency.bag import UseNow, held, keep, note
 from brawl.Currency.balancecard import draw_header
 from brawl.Currency.card import BACKGROUND
@@ -136,8 +136,9 @@ class ShopView(discord.ui.LayoutView):
 
         async def buy(interaction: discord.Interaction):
             request = await order(interaction, item["buy"])
-            await request.done.wait()
-            await self.restock(interaction)
+            if request:
+                await request.done.wait()
+                await self.restock(interaction)
 
         button.callback = buy
         return button
@@ -418,6 +419,14 @@ class RewardModal(discord.ui.Modal):
             description=message,
             color=discord.Color.red() if is_error else discord.Color.green(),
         )
+        if not is_error:
+            await events.emit(
+                "action",
+                0,
+                text=f"changed the shop reward **{self.name_input.value}**",
+                detail=message.removesuffix(" successfully."),
+                by=interaction.user,
+            )
         self.pages = rewards
         self.on_submit_interaction = interaction
         self.stop()
@@ -576,6 +585,8 @@ class PurchaseRequest:
 async def order(interaction, item):
     """Queues a purchase and answers with a waiting note. /buy and the shop menu both use it."""
     global purchase_worker
+    if await settings.closed(interaction, "buying"):
+        return None
     request = PurchaseRequest(interaction, item)
     await global_purchase_queue.put(request)
     place = global_purchase_queue.qsize()
@@ -723,6 +734,11 @@ class Shop(commands.Cog):
             data["count"] = pin_count - 1
             ref.set(data)
             ledger.item("message_pin", used=1)
+            record.log(
+                interaction.user.id,
+                "Items",
+                f"pinned [a message]({message.jump_url}) with a **Message Pin**",
+            )
 
             embed = discord.Embed(
                 title="📌 Message Pinned!",
@@ -930,14 +946,14 @@ class Shop(commands.Cog):
                     ),
                 )
 
-        if currency_type.lower() == "beans":
-            new_beans, new_tokens = await wallet.change(
-                user_id, beans=-cost, reason="shop"
-            )
-        else:
-            new_beans, new_tokens = await wallet.change(
-                user_id, tokens=-cost, reason="shop"
-            )
+        role = interaction.guild.get_role(int(name)) if name.isdigit() else None
+        item = f"the role **{role.name}**" if role else f"**{plain(name)}**"
+        new_beans, new_tokens = await wallet.change(
+            user_id,
+            **{currency_type.lower(): -cost},
+            reason="shop",
+            what=f"bought {item}",
+        )
 
         if stock > 0:
             await self.update_shop_stock(guild_id, name, stock - 1)
@@ -965,7 +981,8 @@ class Shop(commands.Cog):
                     )
 
         ledger.item(
-            role.name if name.isdigit() and role else plain(display_name), bought=1
+            role.name if name.isdigit() and role else plain(display_name),
+            bought=1,
         )
         sale = {
             "background": BACKGROUND,
@@ -1093,14 +1110,12 @@ class Shop(commands.Cog):
                 ),
             )
 
-        if currency == "beans":
-            new_beans, new_tokens = await wallet.change(
-                user_id, beans=-cost, reason="shop"
-            )
-        else:
-            new_beans, new_tokens = await wallet.change(
-                user_id, tokens=-cost, reason="shop"
-            )
+        item = ledger.named(
+            item_id.removesuffix("_10"), 10 if item_id.endswith("_10") else 1
+        )
+        new_beans, new_tokens = await wallet.change(
+            user_id, **{currency: -cost}, reason="shop", what=f"bought {item}"
+        )
 
         order = await update_quest(
             user_id, interaction.guild.id, {"shop_purchases": 1}, self.bot
@@ -1156,7 +1171,12 @@ class Shop(commands.Cog):
                     is_perfect = True
                     tokens_earned += random.randint(3, 8)
 
-            await self.economy.add_tokens(user_id, tokens_earned, reason="brew")
+            await self.economy.add_tokens(
+                user_id,
+                tokens_earned,
+                reason="brew",
+                what=f"sold a **{roast_data['name']}** with **Instant Brew**",
+            )
             order += await update_quest(
                 user_id, interaction.guild.id, {"brew_sells": 1}, self.bot
             )

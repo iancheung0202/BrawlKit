@@ -20,7 +20,7 @@ def polls(cafe, monkeypatch):
     sent.create_thread = AsyncMock()
     public.send = AsyncMock(return_value=sent)
     public.edit = AsyncMock()
-    channels = {poll.TOPIC_REVIEW: review, poll.POLL_CHANNEL: public, POST: public}
+    channels = {poll.POLL_REVIEW: review, poll.POLL_CHANNEL: public, POST: public}
     cafe.bot.get_channel = channels.get
     cog = poll.Polls(cafe.bot)
     cog.review, cog.public, cog.cafe = review, public, cafe
@@ -323,3 +323,12 @@ def test_devin_answers_are_cleaned(polls):
     )
     assert poll.written(messages, "zz") is None
     assert poll.written([{"source": "devin", "message": '{"id": "ab"}'}], "ab") is None
+
+
+def test_a_closed_poll_plans_and_posts_nothing(polls):
+    poll.settings.pause("poll", True)
+    run(polls.tick())
+    assert not polls.review.send.called and not plan(polls)
+    poll.settings.pause("poll", False)
+    run(polls.tick())
+    assert polls.review.send.await_count == 1

@@ -5,7 +5,7 @@ from discord.ext import commands
 from discord.ui import Modal, TextInput, View
 from firebase_admin import db
 
-from brawl.Currency import ledger, wallet
+from brawl.Currency import ledger, record, wallet
 from brawl.Currency.config import REP_PAID_DAILY, REP_TOKENS
 from brawl.Currency.helper import MAIN_GUILD_ID, TOKEN_EMOTE
 from brawl.Utility.style import NO
@@ -68,6 +68,7 @@ async def add_rep(member: discord.Member, amount: int) -> list:
         if role and before < rep <= after:
             await member.add_roles(role)
             earned.append(role)
+            record.log(member.id, "Team finder rep", f"earned the role **{role.name}**")
     return earned
 
 
@@ -93,6 +94,7 @@ async def thank(member: discord.Member, host_id: int):
         await wallet.change(member.id, tokens=tokens, reason="rep")
     else:
         ledger.note("rep", member.id)
+        record.log(member.id, ledger.SOURCES["rep"], ledger.DID["rep"])
     return tokens, roles
 
 

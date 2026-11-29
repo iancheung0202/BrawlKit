@@ -9,7 +9,7 @@ from discord import app_commands
 from discord.ext import commands
 from firebase_admin import db
 
-from brawl.Currency import ledger, wallet
+from brawl.Currency import ledger, record, wallet
 from brawl.Currency.bag import TIMED, held, keep, running
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
@@ -93,28 +93,35 @@ def reward_of(saved):
     return {"kind": "effect", "item": item, "name": name}
 
 
-async def pay(user_id, kind, amount):
-    await wallet.change(user_id, **{kind: amount}, reason="drop")
+async def pay(user_id, kind, amount, box):
+    """Pays a reward from an opened Star Drop or Mega Box; box names which."""
+    await wallet.change(user_id, **{kind: amount}, reason="drop", what=f"opened {box}")
     return {"kind": kind, "amount": amount}
 
 
-async def pay_drop(user_id, rarity):
+async def pay_drop(user_id, rarity, box):
     drops = STAR_DROP_RATES["drops"][rarity]
     drop = random.choices(drops, [drop.get("weight", 1) for drop in drops])[0]
     amount = drop.get("amount") or random.randint(*drop["range"])
-    return await pay(user_id, drop["type"], amount)
+    return await pay(user_id, drop["type"], amount, box)
 
 
-async def give_effect(user_id, guild_id, skip=()):
+async def give_effect(user_id, guild_id, box, skip=()):
     """Puts a timed item in the bag; one the member holds or has running pays Tokens."""
     taken = {*skip, *held(user_id), *running(user_id)}
     free = [item for item in TIMED if item not in taken]
     if not free:
-        reward = await pay(user_id, "tokens", EFFECT_FALLBACK_TOKENS)
+        reward = await pay(user_id, "tokens", EFFECT_FALLBACK_TOKENS, box)
         return {**reward, "note": "in place of an effect item"}
     item = random.choice(free)
     keep(user_id, item)
     ledger.item(item, dropped=1)
+    record.log(
+        user_id,
+        ledger.SOURCES["drop"],
+        f"opened {box}",
+        ledger.named(item, got=True),
+    )
     return {
         "kind": "effect",
         "item": item,
@@ -276,9 +283,11 @@ class StarDropView(OpenView):
         self.is_unlocked = True
         u_star_drops_pending(self.user.id).delete()
         rarity = self.current_rarity = self.final_rarity
-        self.rewards = [await pay_drop(self.user.id, rarity)]
+        self.rewards = [await pay_drop(self.user.id, rarity, "a **Star Drop**")]
         if random.random() < DROP_BONUS.get(rarity, 0):
-            self.rewards.append(await give_effect(self.user.id, interaction.guild.id))
+            self.rewards.append(
+                await give_effect(self.user.id, interaction.guild.id, "a **Star Drop**")
+            )
         if self.unopened <= 0:
             self.close()
         await self.show(interaction)
@@ -347,14 +356,18 @@ class MegaBoxView(OpenView):
 
     async def reveal(self, guild_id):
         if len(self.rewards) < MEGA_BOX_BASE:
-            reward = await pay_drop(self.user.id, roll(MEGA_BOX_BASE_RARITY))
+            reward = await pay_drop(
+                self.user.id, roll(MEGA_BOX_BASE_RARITY), "a **Mega Box**"
+            )
         else:
             prize = roll(MEGA_BOX_EXTRA)
             if prize == "effect":
                 given = [reward.get("item") for reward in self.rewards]
-                reward = await give_effect(self.user.id, guild_id, given)
+                reward = await give_effect(
+                    self.user.id, guild_id, "a **Mega Box**", given
+                )
             else:
-                reward = await pay(self.user.id, "tokens", prize)
+                reward = await pay(self.user.id, "tokens", prize, "a **Mega Box**")
         self.rewards.append(reward)
         if self.show_summary:
             u_mega_boxes_pending(self.user.id).delete()

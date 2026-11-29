@@ -8,6 +8,7 @@ import qrcode
 from discord import app_commands
 from discord.ext import commands
 
+from brawl.Currency import events
 from brawl.Currency.helper import FREEBIES
 from brawl.Currency.panel import notice
 from brawl.Utility.style import GOLD, NO, YES
@@ -113,6 +114,14 @@ class Freebie(commands.Cog):
                 await sent.publish()
             except discord.HTTPException:
                 pass
+        await events.emit(
+            "action",
+            0,
+            text="posted a **freebie**",
+            by=interaction.user,
+            detail=title,
+            url=sent.jump_url,
+        )
         await interaction.followup.send(
             embed=notice(f"{YES} Posted in {channel.mention}.", "good"), ephemeral=True
         )

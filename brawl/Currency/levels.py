@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from firebase_admin import db
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from brawl.Currency import record
 from brawl.Currency.card import BACKGROUND, plain, render
 from brawl.Currency.config import (
     LADDER,
@@ -86,6 +87,15 @@ class Leveling(commands.Cog):
                 str(guild_id),
             )
         return level or 0
+
+    async def reset(self, user_id: int, guild_id: int) -> None:
+        """Takes away all of a member's XP and their level."""
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM levels WHERE id = $1 AND guild = $2",
+                str(user_id),
+                str(guild_id),
+            )
 
     async def add_xp(
         self,
@@ -168,11 +178,17 @@ class Leveling(commands.Cog):
                     currency_cog = self.bot.get_cog("CurrencySystem")
                     if currency_cog:
                         await currency_cog.add_beans(
-                            str(user_id), beans_earned, reason="level_up"
+                            str(user_id),
+                            beans_earned,
+                            reason="level_up",
+                            what=f"reached **level** `{new_level}`",
                         )
                         if tokens_earned > 0:
                             await currency_cog.add_tokens(
-                                str(user_id), tokens_earned, reason="level_up"
+                                str(user_id),
+                                tokens_earned,
+                                reason="level_up",
+                                what=f"reached **level** `{new_level}`",
                             )
 
                     if booster:
@@ -244,6 +260,9 @@ class Leveling(commands.Cog):
                     try:
                         await member.add_roles(role)
                         assigned_roles.append(role)
+                        record.log(
+                            user_id, "Level up", f"earned the role **{role.name}**"
+                        )
                     except:
                         pass
         return assigned_roles
@@ -556,73 +575,5 @@ class Leveling(commands.Cog):
 
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)
-class LevelingAdmin(commands.GroupCog, name="xp"):
-    def __init__(self, bot: commands.Bot) -> None:
-        self.bot = bot
-        super().__init__()
-
-    @app_commands.command(name="add", description="Add XP to a user")
-    @app_commands.checks.has_permissions(administrator=True)
-    @app_commands.describe(
-        user="The user to add XP to", amount="The amount of XP to add"
-    )
-    async def xp_add(
-        self, interaction: discord.Interaction, user: discord.Member, amount: int
-    ):
-        """Add XP to a user."""
-        cog = self.bot.get_cog("Leveling")
-        if cog:
-            await cog.add_xp(user.id, interaction.guild.id, amount)
-            await interaction.response.send_message(
-                embed=notice(f"Added {amount} XP to {user.mention}.")
-            )
-        else:
-            await interaction.response.send_message(
-                embed=notice("Leveling system not available."), ephemeral=True
-            )
-
-    @app_commands.command(name="remove", description="Remove XP from a user")
-    @app_commands.checks.has_permissions(administrator=True)
-    @app_commands.describe(
-        user="The user to remove XP from", amount="The amount of XP to remove"
-    )
-    async def xp_remove(
-        self, interaction: discord.Interaction, user: discord.Member, amount: int
-    ):
-        """Remove XP from a user."""
-        cog = self.bot.get_cog("Leveling")
-        if cog:
-            await cog.add_xp(user.id, interaction.guild.id, -amount)
-            await interaction.response.send_message(
-                embed=notice(f"Removed {amount} XP from {user.mention}.")
-            )
-        else:
-            await interaction.response.send_message(
-                embed=notice("Leveling system not available."), ephemeral=True
-            )
-
-    @app_commands.command(name="reset", description="Reset a user's XP")
-    @app_commands.checks.has_permissions(administrator=True)
-    @app_commands.describe(user="The user to reset")
-    async def xp_reset(self, interaction: discord.Interaction, user: discord.Member):
-        """Reset a user's XP and level."""
-        cog = self.bot.get_cog("Leveling")
-        if cog and cog.pool:
-            async with cog.pool.acquire() as conn:
-                await conn.execute(
-                    "DELETE FROM levels WHERE id = $1 AND guild = $2",
-                    str(user.id),
-                    str(interaction.guild.id),
-                )
-            await interaction.response.send_message(
-                embed=notice(f"Reset XP for {user.mention}.")
-            )
-        else:
-            await interaction.response.send_message(
-                embed=notice("Leveling system not available."), ephemeral=True
-            )
-
-
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Leveling(bot))
-    await bot.add_cog(LevelingAdmin(bot))

@@ -62,7 +62,6 @@ COGS = {
     "shop": "Shop",
     "gambling": "Gambling",
     "daily": "Daily",
-    "quests": "QuestAdmin",
     "stampcard": "StampCard",
     "gacha": "Gacha",
     "bag": "Bag",
@@ -126,6 +125,14 @@ def clocked_in(request, monkeypatch):
         from brawl.Currency import quests
 
         monkeypatch.setattr(quests, "clocked_in", lambda user_id: True)
+
+
+@pytest.fixture(autouse=True)
+def default_settings():
+    """Every test starts with no setting changed and every system open."""
+    from brawl.Currency import settings
+
+    settings.saved = {"values": {}, "closed": {}}
 
 
 def pytest_configure(config):

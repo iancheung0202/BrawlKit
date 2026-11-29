@@ -5,16 +5,14 @@ import time
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
-from brawl.Currency import heat
+from brawl.Currency import heat, settings
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
     CHAT_BOOST_MULTIPLIER,
     CHAT_BOOSTED_REWARD,
-    CHAT_LIMITS,
     CHAT_MESSAGES,
     CHAT_REWARD,
     CHAT_ULTRA_MULTIPLIER,
-    CHAT_WEEKEND_MULTIPLIER,
     THERMOMETER_MAX,
     THERMOMETER_MESSAGE_HEAT,
 )
@@ -39,14 +37,14 @@ from brawl.Currency.stationcard import draw_token_drop
 
 def chat_limit(member, effects):
     """How many Beans this member can earn from chat today."""
-    limit = CHAT_LIMITS["member"]
+    limit = settings.get("chat_member")
     if member.guild.premium_subscriber_role in member.roles:
-        limit = CHAT_LIMITS["booster"]
+        limit = settings.get("chat_booster")
     ultra = member.guild.get_role(ULTRA_TIER_ROLE_ID)
     if ultra and ultra in member.roles:
-        limit = CHAT_LIMITS["ultra"]
+        limit = settings.get("chat_ultra")
     if datetime.now(timezone.utc).weekday() >= 5:
-        limit *= CHAT_WEEKEND_MULTIPLIER
+        limit *= settings.get("chat_weekend")
     if "chat_boost" in effects:
         limit *= CHAT_BOOST_MULTIPLIER
     return limit
@@ -187,7 +185,12 @@ class ChatRewardSystem:
         ):
             count = heat.take_drop(user_id, bonus_tokens)
             if count:
-                await cog.add_tokens(user_id, bonus_tokens, reason="thermometer")
+                await cog.add_tokens(
+                    user_id,
+                    bonus_tokens,
+                    reason="thermometer",
+                    what="caught a **Token drop**",
+                )
                 dropped = await update_quest(
                     user_id, message.guild.id, {"thermometer_bonuses": 1}, self.bot
                 )

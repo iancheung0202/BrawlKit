@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from brawl.Currency import heat, ledger, wallet
+from brawl.Currency import events, heat, ledger, record, settings, wallet
 from brawl.Currency.boss import plan, start_inspection
 from brawl.Currency.card import BACKGROUND, render, roster
 from brawl.Currency.chat import ChatRewardSystem
@@ -30,21 +30,16 @@ from brawl.Currency.db import (
     sync_sell_alarm,
     sync_shop_effects,
     u_brews,
-    u_mega_boxes,
-    u_star_drops,
 )
 from brawl.Currency.effects import EffectManager
 from brawl.Currency.guide import guide
 from brawl.Currency.helper import (
-    BEAN_EMOTE,
     BOT_COMMANDS,
     BRIDGE_ROLE_ID,
     INVITE_LOG,
     MAIN_CHAT_CHANNELS,
     MAIN_GUILD_ID,
     MASTER_ROLE_ID,
-    NO_EMOTE,
-    ROAST_TYPES,
     STAMP_EMOTE,
     TOKEN_EMOTE,
     TRAINEE_ROLE_ID,
@@ -188,6 +183,9 @@ class CurrencySystem(commands.Cog):
 
                 current_month = get_current_month_key()
                 g_referral_milestones(guild.id, current_month).delete()
+                await events.emit(
+                    "action", 0, text="The monthly **invite roles** were taken back"
+                )
 
                 channel = self.bot.get_channel(INVITE_LOG)
                 if channel:
@@ -306,6 +304,8 @@ class CurrencySystem(commands.Cog):
                 channel = self.bot.get_channel(random.choice(MAIN_CHAT_CHANNELS))
                 # Counted before it is sent, so a failed visit is never retried in a loop.
                 ref.update({"done": day["done"] + 1})
+                if settings.paused("boss"):
+                    continue
                 await start_inspection(self, channel, day["done"])
                 print(
                     f"Boss Inspection dropped in {channel.name} "
@@ -321,8 +321,11 @@ class CurrencySystem(commands.Cog):
         amount: int,
         skip_quest_check: bool = False,
         reason: str = "other",
+        what: str = None,
     ):
-        new_beans, _ = await wallet.change(user_id, beans=amount, reason=reason)
+        new_beans, _ = await wallet.change(
+            user_id, beans=amount, reason=reason, what=what
+        )
 
         if skip_quest_check:
             return new_beans
@@ -354,8 +357,12 @@ class CurrencySystem(commands.Cog):
                     print(f"Error checking quest: {e}")
         return new_beans
 
-    async def add_tokens(self, user_id: int, amount: int, reason: str = "other"):
-        _, new_tokens = await wallet.change(user_id, tokens=amount, reason=reason)
+    async def add_tokens(
+        self, user_id: int, amount: int, reason: str = "other", what: str = None
+    ):
+        _, new_tokens = await wallet.change(
+            user_id, tokens=amount, reason=reason, what=what
+        )
         return new_tokens
 
     async def get_balance(self, user_id: int):
@@ -544,6 +551,11 @@ class CurrencySystem(commands.Cog):
             if role:
                 await inviter.add_roles(role)
                 color = role.color
+                record.log(
+                    inviter_id,
+                    ledger.SOURCES["invites"],
+                    f"earned the role **{role.name}**",
+                )
 
         ref_milestone.set(milestone)
         ref_mapping.set(mapping)
@@ -598,79 +610,6 @@ class CurrencySystem(commands.Cog):
     async def thermometer_error(
         self, interaction: discord.Interaction, error: Exception
     ):
-        await interaction.response.send_message(
-            embed=notice(f"```{str(error)}```"), ephemeral=True
-        )
-
-    @app_commands.command(
-        name="add",
-        description="Add Beans, Tokens, Star Drops or Mega Boxes to a user (Admin only)",
-    )
-    @app_commands.describe(
-        user="Target user", currency="Currency or Item to add", amount="Amount to add"
-    )
-    @app_commands.choices(
-        currency=[
-            app_commands.Choice(name="🫘 Starr Beans", value="Beans"),
-            app_commands.Choice(name="🌟 Starr Tokens", value="Tokens"),
-            app_commands.Choice(name="⭐ Star Drops", value="StarDrops"),
-            app_commands.Choice(name="📦 Mega Boxes", value="MegaBoxes"),
-        ]
-    )
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.cooldown(rate=1, per=10.0)
-    async def add(
-        self,
-        interaction: discord.Interaction,
-        user: discord.Member,
-        currency: str,
-        amount: int,
-    ):
-        if (
-            not interaction.user.guild_permissions.administrator
-            or interaction.guild.id != MAIN_GUILD_ID
-        ):
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} You do not have permission to use this command.", "bad"
-                ),
-                ephemeral=True,
-            )
-
-        if amount <= 0:
-            return await interaction.response.send_message(
-                embed=notice(f"{NO_EMOTE} Amount must be positive.", "bad"),
-                ephemeral=True,
-            )
-
-        if currency == "Tokens":
-            new_amount = await self.add_tokens(user.id, amount, reason="staff")
-        elif currency == "StarDrops":
-            ref = u_star_drops(user.id)
-            current = ref.get() or 0
-            new_amount = current + amount
-            ref.set(new_amount)
-            ledger.item("star_drop", dropped=amount)
-            currency = "Star Drops"
-        elif currency == "MegaBoxes":
-            ref = u_mega_boxes(user.id)
-            current = ref.get() or 0
-            new_amount = current + amount
-            ref.set(new_amount)
-            ledger.item("mega_box", dropped=amount)
-            currency = "Mega Boxes"
-        else:
-            new_amount = await self.add_beans(user.id, amount, reason="staff")
-
-        await interaction.response.send_message(
-            embed=discord.Embed(
-                description=f"Added `{amount:,}` {currency} to {user.mention}. \n-# **New balance:** `{new_amount:,}` {currency}.",
-                color=discord.Color.green(),
-            )
-        )
-
-    @add.error
-    async def add_error(self, interaction: discord.Interaction, error: Exception):
         await interaction.response.send_message(
             embed=notice(f"```{str(error)}```"), ephemeral=True
         )

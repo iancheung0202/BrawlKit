@@ -105,7 +105,11 @@ Files ending in `card.py` only draw. They take data and return a picture, and th
 | `db.py` | One function per database path (`u_...` for a member, `g_...` for the server) |
 | `wallet.py` | Read, change and spend Beans and Tokens |
 | `events.py` | The small bus systems use to react to each other |
-| `ledger.py` | Counts what every system pays, by week; `/economy` |
+| `ledger.py` | Counts what every system pays, by week; the Overview tables |
+| `record.py` | Each member's history, and the two staff log channels |
+| `settings.py` | Numbers and on/off switches staff change from `/economy`, saved in the database |
+| `access.py` | Which staff roles may view, adjust and manage the economy |
+| `economy.py` | `/economy`, the staff panel: Overview, Member, Settings, Log, Help |
 | `card.py` | The `Card` drawing class, fonts, icons, `render` |
 | `panel.py` | Embed helpers: `notice`, `framed`, `panel` |
 | `guide.py` | The info button and grey next-command label under strips |
@@ -115,10 +119,10 @@ Files ending in `card.py` only draw. They take data and return a picture, and th
 
 | File | Holds |
 |---|---|
-| `currency.py` | The chat listener that ties earning together; `/thermometer`; the admin add command |
+| `currency.py` | The chat listener that ties earning together; `/thermometer` |
 | `chat.py` | Chat Beans, the daily limit, the effortful-message filter |
-| `levels.py` | XP, levels and level-up rewards (Postgres); `/xp` admin commands |
-| `daily.py` | Clock In, the store panel, admin dash commands |
+| `levels.py` | XP, levels and level-up rewards (Postgres) |
+| `daily.py` | Clock In, the store panel, admin dash commands that post panels |
 | `quests.py` | Today's Order: building it, tracking tasks, paying it |
 | `stampcard.py` | Stamps, Mega Boxes on every fifth Stamp, `/redeem` |
 | `rewardcard.py` | Cards for Clock In, Today's Order, the first shift, a redeemed pass |

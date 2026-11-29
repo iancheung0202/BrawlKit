@@ -6,12 +6,12 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import discord
-from discord import app_commands
 from discord.ext import commands
+from firebase_admin import db
 
-from brawl.Currency import events
-from brawl.Currency.db import g_ledger
-from brawl.Currency.helper import MAIN_GUILD_ID, STORE_ITEMS
+from brawl.Currency import events, record
+from brawl.Currency.db import U_ROOT, g_ledger
+from brawl.Currency.helper import MAIN_GUILD_ID, STORE_ITEMS, get_current_date_key
 
 # Every source an earning or a spend is tagged with, and its name in the report.
 SOURCES = {
@@ -36,6 +36,23 @@ SOURCES = {
     "staff": "Staff",
     "other": "Untagged",
 }
+# What a member did, for the log, when the system has one thing to say. A system
+# with more (a brew is started and sold) says it where the wallet changes.
+DID = {
+    "chat": "earned Beans from **chatting**",
+    "thermometer": "earned Beans from the **thermometer**",
+    "clock_in": "**clocked in**",
+    "order": "completed **Today's Order**",
+    "level_up": "**leveled up**",
+    "table_goal": "helped the table reach its **weekly goal**",
+    "table_winner": "sat at the **top table**",
+    "welcome": "**welcomed** a new member",
+    "topic": "had a **topic** approved",
+    "rep": "was given a **rep**",
+    "invites": "reached an **invite** goal",
+    "tutorial": "finished the **first shift**",
+    "pass": "redeemed a **pass**",
+}
 AMOUNTS = ("beans", "tokens", "stamps", "beans_spent", "tokens_spent")
 WIDTHS = (10, 8, 8, 11, 11)
 COLUMNS = ("bought", "dropped", "used")
@@ -52,6 +69,10 @@ SORTS = {
     "Sort by Tokens out": "tokens_spent",
 }
 SAVE_SECONDS = 300
+DAYS, HELD = (
+    "days",
+    "held",
+)  # under the ledger: each day's counts, and what members held
 
 waiting = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
 members = defaultdict(lambda: defaultdict(set))
@@ -80,18 +101,37 @@ def until_next_week(early=timedelta(0)):
     return left.total_seconds() % (7 * 86400)
 
 
-def note(source, user_id, beans=0, tokens=0, stamps=0):
-    """Counts one use of a system. Kept in memory until the next save."""
+def note(source, user_id, beans=0, tokens=0, stamps=0, have=None, what=None):
+    """Counts one use of a system and writes it in the member's record."""
     source = source if source in SOURCES else "other"
     week = week_key()
-    row = waiting[week][source]
-    row["uses"] += 1
-    for name, amount in (("beans", beans), ("tokens", tokens), ("stamps", stamps)):
-        if amount > 0:
-            row[name] += amount
-        elif amount < 0:
-            row[f"{name}_spent"] -= amount
-    members[week][source].add(str(user_id))
+    record.count(week, user_id, source, beans=beans, tokens=tokens, stamps=stamps)
+    what = what or DID.get(source) or ("was paid" if beans + tokens > 0 else "paid")
+    if stamps:
+        record.log(user_id, SOURCES[source], what, record.amounts(stamps=stamps))
+    if beans or tokens:
+        record.paid(user_id, source, SOURCES[source], what, beans, tokens, have)
+    # Counted for the week's report, and by day so trends can be drawn.
+    for period in (week, f"{DAYS}/{get_current_date_key()}"):
+        row = waiting[period][source]
+        row["uses"] += 1
+        for name, amount in (("beans", beans), ("tokens", tokens), ("stamps", stamps)):
+            if amount > 0:
+                row[name] += amount
+            elif amount < 0:
+                row[f"{name}_spent"] -= amount
+        members[period][source].add(str(user_id))
+
+
+def named(name, amount=1, got=False):
+    """An item with its count, as the log says it: 1 Mega Box, 5 Mega Boxes.
+    got puts a plus before the count."""
+    shown = STORE_ITEMS.get(name, {}).get("name", name)
+    if shown[0].isdigit():
+        amount, shown = shown.split(" ", 1)
+        return f"`{'+' * got}{amount}` **{shown}**"
+    plural = ("es" if shown.endswith("x") else "s") * (amount > 1)
+    return f"`{amount:{'+' * got},}` **{shown}{plural}**"
 
 
 def item(name, bought=0, dropped=0, used=0):
@@ -101,8 +141,8 @@ def item(name, bought=0, dropped=0, used=0):
         row[column] += amount
 
 
-async def on_wallet(user_id, beans=0, tokens=0, reason="other"):
-    note(reason, user_id, beans=beans, tokens=tokens)
+async def on_wallet(user_id, beans=0, tokens=0, reason="other", have=None, what=None):
+    note(reason, user_id, beans=beans, tokens=tokens, have=have, what=what)
 
 
 def save():
@@ -128,6 +168,25 @@ def save():
             for column, amount in row.items():
                 old[column] = old.get(column, 0) + amount
         ref.set(saved)
+
+
+def snapshot():
+    """Once a day, writes down what all members hold, so trends can be drawn."""
+    ref = g_ledger(MAIN_GUILD_ID).child(f"{HELD}/{get_current_date_key()}")
+    if ref.get():
+        return
+    wallets = [
+        user.get("balance") or {}
+        for user_id, user in (db.reference(U_ROOT).get() or {}).items()
+        if user_id.isdigit() and isinstance(user, dict)
+    ]
+    ref.set(
+        {
+            "beans": sum(wallet.get("Beans", 0) for wallet in wallets),
+            "tokens": sum(wallet.get("Tokens", 0) for wallet in wallets),
+            "members": sum(1 for wallet in wallets if any(wallet.values())),
+        }
+    )
 
 
 def line(name, members, row):
@@ -224,44 +283,46 @@ class EconomyView(discord.ui.LayoutView):
 
     def lay_out(self):
         self.clear_items()
+        self.add_item(discord.ui.Container(*self.week()))
+
+    def week(self):
+        """The chosen week as the parts of one box: both tables and their menus."""
         week = week_key(datetime.now(timezone.utc) - timedelta(weeks=self.weeks_ago))
         saved = g_ledger(MAIN_GUILD_ID).child(week).get() or {}
         day = datetime.strptime(week, "%Y-%m-%d")
         ui = discord.ui
-        box = ui.Container(
-            ui.TextDisplay(f"## Cafe economy\n-# Week of {day:%B} {day.day}")
-        )
+        parts = [ui.TextDisplay(f"## Cafe economy\n-# Week of {day:%B} {day.day}")]
         if saved:
             table = "\n".join(grid(saved, SORTS[self.sort]))
-            box.add_item(ui.TextDisplay(f"```\n{table}```"))
+            parts.append(ui.TextDisplay(f"```\n{table}```"))
         else:
-            box.add_item(ui.TextDisplay("Nothing was counted this week."))
+            parts.append(ui.TextDisplay("Nothing was counted this week."))
         quiet = [
             name
             for source, name in SOURCES.items()
             if source not in saved and source != "other"
         ]
         if quiet and saved:
-            box.add_item(ui.TextDisplay("-# No activity: " + ", ".join(quiet)))
+            parts.append(ui.TextDisplay("-# No activity: " + ", ".join(quiet)))
         if self.turns:
-            box.add_item(ui.ActionRow(Sort("sort", SORTS, self.sort)))
-        box.add_item(ui.Separator())
+            parts.append(ui.ActionRow(Sort("sort", SORTS, self.sort)))
+        parts.append(ui.Separator())
         bought = g_items(week).get() or {}
         if bought:
             table = "\n".join(stock(bought, ITEM_SORTS[self.item_sort]))
-            box.add_item(ui.TextDisplay(f"```\n{table}```"))
+            parts.append(ui.TextDisplay(f"```\n{table}```"))
         else:
-            box.add_item(ui.TextDisplay("No items were bought, dropped or used."))
+            parts.append(ui.TextDisplay("No items were bought, dropped or used."))
         if self.turns:
-            box.add_item(ui.ActionRow(Sort("item_sort", ITEM_SORTS, self.item_sort)))
-            box.add_item(
+            parts.append(ui.ActionRow(Sort("item_sort", ITEM_SORTS, self.item_sort)))
+            parts.append(
                 ui.ActionRow(
                     self.turner(OLDER, self.weeks_ago + 1),
                     discord.ui.Button(label=ago(self.weeks_ago), disabled=True),
                     self.turner(NEWER, self.weeks_ago - 1),
                 )
             )
-        self.add_item(box)
+        return parts
 
 
 class Ledger(commands.Cog):
@@ -286,6 +347,7 @@ class Ledger(commands.Cog):
             await asyncio.sleep(min(SAVE_SECONDS, until_next_week() + 1))
             try:
                 save()
+                await asyncio.to_thread(snapshot)
                 await self.send_last_week()
             except Exception as e:
                 print(f"Failed to save the ledger: {e}")
@@ -304,18 +366,6 @@ class Ledger(commands.Cog):
         sent.set(last)
         owner = await self.owner()
         await owner.send(view=EconomyView(1, turns=False))
-
-    @app_commands.command(
-        name="economy", description="What each cafe system paid this week (Admin only)"
-    )
-    @app_commands.default_permissions(administrator=True)
-    async def economy(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message(
-                "Admins only.", ephemeral=True
-            )
-        save()
-        await interaction.response.send_message(view=EconomyView(), ephemeral=True)
 
 
 async def setup(bot):
