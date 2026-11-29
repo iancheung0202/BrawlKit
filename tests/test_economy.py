@@ -1,11 +1,25 @@
 import asyncio
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from brawl.Currency import access, economy, events, ledger, record, wallet
-from brawl.Currency.db import u_daily_checkin_streaks, u_mega_boxes, u_star_drops
+from brawl.Currency import (
+    access,
+    economy,
+    events,
+    invitecard,
+    ledger,
+    record,
+    wallet,
+)
+from brawl.Currency.db import (
+    g_invites_member_data,
+    u_daily_checkin_streaks,
+    u_mega_boxes,
+    u_star_drops,
+)
 from brawl.Currency.helper import (
     COMMUNITY_LEAD,
     COMMUNITY_MANAGER,
@@ -143,13 +157,63 @@ def test_the_member_tab_shows_what_a_member_has_and_did(cafe):
     }
     assert "**Beans:** `1,200`" in seen["Counter"]
     assert "**Tokens:** `4`" in seen["Counter"]
-    assert "Not clocked in today." in seen["Counter"]
-    assert "**Chat Beans today:** `0/" in seen["Chat"]
+    assert "Not clocked in today" in seen["Counter"]
+    assert (
+        "**Level:** `0`, `0/" in seen["Counter"] and "`0` XP total" in seen["Counter"]
+    )
+    assert "**Clock In:** Not yet" in seen["Counter"]
+    assert "**Pass prices:** `" in seen["Counter"]
+    assert (
+        "(Brawl Pass), `" in seen["Counter"] and "(Brawl Pass Plus)" in seen["Counter"]
+    )
+    assert "redeemed" not in seen["Counter"] and "Nothing brewing" in seen["Counter"]
+    assert "**Chat Beans:** `0/" in seen["Chat"]
+    assert "**Boss Inspection:** Not yet" in seen["Chat"]
+    assert (
+        "Trainee Barista" in seen["Community"] and "Week of 20" not in seen["History"]
+    )
+    assert "No effect items yet" in seen["Inventory"]
+    assert "**Table:** No table yet" in seen["Community"]
     assert "**Mega Boxes:** `2`" in seen["Inventory"]
     assert "**Rep:** `0`" in seen["Community"]
     assert (
         "Clock in" in seen["History"] and "**clocked in**: `+1,200`" in seen["History"]
     )
+
+
+def test_the_clock_in_row_gives_the_streak_as_the_log_says_it(cafe):
+    u_daily_checkin_streaks(USER).set(
+        {"current_streak": 12, "all_time_high": 20, "last_claim": 1}
+    )
+    seen = texts(open_panel(cafe, staff(MODERATOR), "Member", member()))
+    assert "**Clock In:** `12`-day streak, best `20`, last <t:1:R>" in seen
+
+
+def test_staff_pick_a_month_to_see_who_a_member_invited(cafe, monkeypatch):
+    g_invites_member_data(MAIN_GUILD_ID).set(
+        {
+            "21": {"inviter": str(USER), "join_month": "2026-10", "is_new": True},
+            "22": {"inviter": str(USER), "join_month": "2026-09", "is_new": False},
+            "23": {"inviter": "99", "join_month": "2026-10", "is_new": True},
+        }
+    )
+    monkeypatch.setattr(invitecard, "roster", AsyncMock(return_value=[None]))
+    asyncio.run(wallet.change(22, beans=300, reason="clock_in"))
+    panel = open_panel(cafe, staff(MODERATOR), "Member", member(), "Community")
+    (menu,) = [m for m in menus(panel) if m.placeholder == "See who they invited"]
+    assert [option.label for option in menu.options] == [
+        "October 2026",
+        "September 2026",
+    ]
+    assert "Invited in" not in texts(panel)
+    menu._values = ["2026-09"]
+    press = cafe.interaction(3)
+    asyncio.run(menu.callback(press))
+    seen = texts(panel)
+    assert "Invited in September 2026, `1`" in seen
+    assert "<@22>: `300`" in seen and "No brew, Rejoined, Left the server" in seen
+    assert "<@21>" not in seen
+    assert press.edit_original_response.await_args.kwargs["view"] is panel
 
 
 def test_only_adjust_and_up_get_the_change_menu(cafe):
@@ -244,24 +308,96 @@ def test_help_says_who_can_do_what(cafe):
     assert "Who can do what" in texts(panel) and "/add" not in texts(panel)
 
 
-def test_inspect_on_a_log_message_opens_its_member_for_staff_only(cafe):
-    async def click(who):
-        view = record.card(["x"], 0, "https://discord.com/x", USER, "-# y")
-        kinds = [type(part).__name__ for part in view.children[0].children]
-        assert kinds == ["TextDisplay", "ActionRow", "TextDisplay"]
-        labels = [part.label for part in view.walk_children() if hasattr(part, "label")]
-        assert labels == ["Inspect", "Open"]
+def press(cafe, who, button):
+    """Presses a log message's button and gives back what the bot answered."""
+
+    async def click():
         interaction = cafe.interaction(who.id)
         interaction.user = who
         interaction.guild.get_member = lambda user_id: None
         interaction.guild.fetch_member = AsyncMock(return_value=member(USER))
         interaction.followup.send = AsyncMock()
-        await economy.Inspect(USER).callback(interaction)
+        interaction.type = economy.discord.InteractionType.component
+        interaction.data = {"custom_id": button}
+        await economy.Economy(cafe.bot).on_interaction(interaction)
         sent = interaction.followup.send.call_args
         return sent or interaction.response.send_message.call_args
 
+    return asyncio.run(click())
+
+
+def test_a_log_message_has_its_buttons_beside_the_text(cafe):
+    async def build():
+        view = record.card(["x", "z"], 0, "https://discord.com/x", "id")
+        kinds = [type(part).__name__ for part in view.children[0].children]
+        assert kinds == ["Section", "Section"]
+        alone = record.card(["x"], 0, "https://discord.com/x", "id")
+        kinds = [type(part).__name__ for part in alone.children[0].children]
+        assert kinds == ["Section", "ActionRow"]
+        look, jump = [part for part in view.walk_children() if hasattr(part, "label")]
+        assert (look.label, jump.label) == (record.LOOK, record.JUMP)
+        assert look.style == economy.discord.ButtonStyle.grey and look.emoji
+
+    asyncio.run(build())
+
+
+def test_an_old_log_message_opens_its_member_for_staff_only(cafe):
     cafe.cogs["Record"] = record.Record(cafe.bot)
-    opened = asyncio.run(click(staff(MODERATOR)))
+    opened = press(cafe, staff(MODERATOR), f"{record.INSPECT}{USER}")
     assert f"<@{USER}>" in texts(opened.kwargs["view"]) and opened.kwargs["ephemeral"]
     assert changers(opened.kwargs["view"]) == []
-    assert asyncio.run(click(staff())).args == (economy.denied(economy.VIEW),)
+    denied = press(cafe, staff(), f"{record.INSPECT}{USER}")
+    assert denied.args == (economy.denied(economy.VIEW),)
+
+
+def test_a_log_message_keeps_the_member_as_they_were(cafe):
+    cog = cafe.cogs["Record"] = record.Record(cafe.bot)
+    cafe.bot.get_guild.return_value.get_member = lambda user_id: member(user_id)
+    asyncio.run(wallet.change(USER, beans=100, reason="staff"))
+    button = asyncio.run(cog.look(USER))
+    assert button.startswith(record.SNAPSHOT)
+    asyncio.run(wallet.change(USER, beans=900, reason="staff"))
+    opened = press(cafe, staff(MODERATOR), button)
+    view = opened.kwargs["view"]
+    assert "**Beans:** `100`" in texts(view) and opened.kwargs["ephemeral"]
+    assert f"<@{USER}>" in texts(view) and "Snapshot from <t:" in texts(view)
+    assert [option.label for option in menus(view)[0].options] == list(
+        economy.memberpage.READ
+    )
+    view.page = "Inventory"
+    view.lay_out()
+    assert "**Star Drops:** `0`" in texts(view)
+    assert press(cafe, staff(), button).args == (economy.denied(economy.VIEW),)
+
+
+def test_a_snapshot_is_taken_before_the_next_action(cafe, monkeypatch):
+    cog = cafe.cogs["Record"] = record.Record(cafe.bot)
+    cog.send = AsyncMock()
+    monkeypatch.setattr(record, "found", AsyncMock(return_value=None))
+    cafe.bot.get_guild.return_value.get_member = lambda user_id: member(user_id)
+    for beans, message in ((100, 1), (900, 2)):
+        record.places[USER] = (time.time(), SimpleNamespace(id=message))
+        asyncio.run(wallet.change(USER, beans=beans, reason="level_up"))
+        asyncio.run(cog.post())
+    assert cog.send.await_count == 0
+    asyncio.run(cog.post(time.time() + record.QUIET_SECONDS))
+    first, second = [
+        "\n".join(record.snapshot(*call.args[4].split(":")[2:])["pages"]["Counter"])
+        for call in cog.send.await_args_list
+    ]
+    assert "**Beans:** `100`" in first and "**Beans:** `1,000`" in second
+
+
+def test_a_snapshot_cannot_be_opened_after_thirty_days(cafe):
+    cafe.cogs["Record"] = record.Record(cafe.bot)
+    record.snapshots("2020-01-01").child("old").set({"at": 1, "member": str(USER)})
+    old = press(cafe, staff(MODERATOR), f"{record.SNAPSHOT}2020-01-01:old")
+    assert old.args == (f"{economy.NO} {economy.TOO_OLD}",)
+    record.save()
+    assert record.snapshots().get() is None
+
+
+def test_a_member_who_cannot_be_read_still_gets_a_log_message(cafe):
+    cog = record.Record(cafe.bot)
+    cafe.bot.get_guild.return_value.get_member = lambda user_id: None
+    assert asyncio.run(cog.look(USER)) == f"{record.INSPECT}{USER}"

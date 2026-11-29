@@ -1,7 +1,5 @@
 """/economy: the staff panel for seeing the economy and changing a member's part."""
 
-import re
-
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -42,6 +40,8 @@ CHANGES = {
     "invites": ("Invites", True),
     **{task: (f"Today's Order: {name}", False) for task, name in ORDER_LABELS.items()},
 }
+NOW = "View member now"  # the button on a snapshot
+TOO_OLD = f"It has been too long to view this snapshot. They are kept {record.KEEP_DAYS} days."
 EVERY = "every"
 RESET = "xp_reset"
 ITEMS = {
@@ -248,7 +248,7 @@ class Panel(ledger.EconomyView):
     def __init__(self, staff):
         self.staff, self.tab = staff, TABS[0]
         self.member, self.only = None, None
-        self.page, self.read, self.system = "Counter", [], None
+        self.page, self.read, self.system, self.month = "Counter", [], None, None
         super().__init__()
 
     async def show(self, interaction):
@@ -257,7 +257,9 @@ class Panel(ledger.EconomyView):
 
     async def look_up(self, bot):
         """Reads the chosen member's page, since some of it has to be waited for."""
-        if self.page in memberpage.READ:
+        if self.page == "Community":
+            self.read = await memberpage.community(bot, self.member, self.month)
+        elif self.page in memberpage.READ:
             self.read = await memberpage.READ[self.page](bot, self.member)
 
     def tabs(self):
@@ -284,6 +286,7 @@ class Panel(ledger.EconomyView):
         async def pick(interaction: discord.Interaction):
             setattr(self, field, menu.values[0])
             if field == "member":
+                self.month = None
                 await self.look_up(interaction.client)
             await self.show(interaction)
 
@@ -326,6 +329,29 @@ class Panel(ledger.EconomyView):
         menu.callback = turn
         return discord.ui.ActionRow(menu)
 
+    def month_menu(self, months):
+        menu = discord.ui.Select(
+            placeholder="See who they invited",
+            options=[
+                discord.SelectOption(
+                    label=memberpage.month_name(month),
+                    value=month,
+                    default=month == self.month,
+                )
+                for month in months
+            ],
+        )
+
+        async def pick(interaction: discord.Interaction):
+            self.month = menu.values[0]
+            await interaction.response.defer()
+            await self.look_up(interaction.client)
+            self.lay_out()
+            await interaction.edit_original_response(view=self)
+
+        menu.callback = pick
+        return discord.ui.ActionRow(menu)
+
     def filter_menu(self, systems):
         menu = discord.ui.Select(
             placeholder="Show one system",
@@ -363,6 +389,8 @@ class Panel(ledger.EconomyView):
             ]
         else:
             texts = self.read
+            months = self.page == "Community" and memberpage.invite_months(self.member)
+            extras = [self.month_menu(months)] if months else []
         shown = []
         for text in texts:
             shown += [ui.Separator(), ui.TextDisplay(text)]
@@ -370,9 +398,9 @@ class Panel(ledger.EconomyView):
             ui.TextDisplay(f"## {self.member.mention}"),
             *parts,
             self.page_menu(),
-            *([self.changer()] if tier(self.staff) >= ADJUST else []),
             *shown,
             *extras,
+            *([ui.Separator(), self.changer()] if tier(self.staff) >= ADJUST else []),
         ]
 
     def asker(self, placeholder, options, modal):
@@ -444,10 +472,7 @@ class Panel(ledger.EconomyView):
             self.asker("Close or open a system", switches, Switch),
             ui.Separator(),
             self.boss_sender(),
-            ui.TextDisplay(
-                "-# A change works at once and is logged. "
-                "Boss visits a day starts with the next UTC day."
-            ),
+            ui.TextDisplay("-# Boss visits a day starts with the next UTC day."),
         ]
 
     def log_tab(self):
@@ -458,7 +483,7 @@ class Panel(ledger.EconomyView):
         whose = f" for or by {self.only.mention}" if self.only else ""
         return [
             ui.TextDisplay(f"## Staff changes{whose}"),
-            ui.TextDisplay("\n".join(lines) or "Nothing yet."),
+            ui.TextDisplay("\n".join(lines) or memberpage.EMPTY),
             self.picker("only", "Show one member or staff member"),
             ui.TextDisplay(
                 f"-# All of them: <#{ECONOMY_ACTIONS}>. "
@@ -478,40 +503,87 @@ class Panel(ledger.EconomyView):
         self.add_item(discord.ui.Container(self.tabs(), discord.ui.Separator(), *parts))
 
 
-class Inspect(
-    discord.ui.DynamicItem[discord.ui.Button],
-    template=record.INSPECT + r"(?P<user>\d+)",
-):
-    """The button on a log message: opens its member in the staff panel."""
-
-    def __init__(self, user_id):
-        super().__init__(
-            discord.ui.Button(label="Inspect", custom_id=f"{record.INSPECT}{user_id}")
+async def inspect(interaction, user_id):
+    """Opens the member of a log message in the staff panel."""
+    if tier(interaction.user) < VIEW:
+        return await interaction.response.send_message(denied(VIEW), ephemeral=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    guild = interaction.guild
+    try:
+        member = guild.get_member(user_id) or await guild.fetch_member(user_id)
+    except discord.NotFound:
+        return await interaction.followup.send(
+            f"{NO} <@{user_id}> is no longer in the server.", ephemeral=True
         )
-        self.user_id = user_id
+    panel = Panel(interaction.user)
+    panel.tab, panel.member = "Member", member
+    await panel.look_up(interaction.client)
+    panel.lay_out()
+    await interaction.followup.send(view=panel, ephemeral=True)
 
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match: re.Match):
-        return cls(int(match["user"]))
 
-    async def callback(self, interaction: discord.Interaction):
-        if tier(interaction.user) < VIEW:
-            return await interaction.response.send_message(denied(VIEW), ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        guild = interaction.guild
-        try:
-            member = guild.get_member(self.user_id) or await guild.fetch_member(
-                self.user_id
+class Snapshot(discord.ui.LayoutView):
+    """A member's pages as a log message saved them."""
+
+    def __init__(self, saved, page="Counter"):
+        super().__init__()
+        self.saved, self.page = saved, page
+        self.lay_out()
+
+    def page_menu(self):
+        menu = discord.ui.Select(
+            options=[
+                discord.SelectOption(
+                    label=name,
+                    emoji=memberpage.PAGES[name],
+                    default=name == self.page,
+                )
+                for name in self.saved["pages"]
+            ]
+        )
+
+        async def turn(interaction: discord.Interaction):
+            self.page = menu.values[0]
+            self.lay_out()
+            await interaction.response.edit_message(view=self)
+
+        menu.callback = turn
+        return discord.ui.ActionRow(menu)
+
+    def lay_out(self):
+        ui = discord.ui
+        self.clear_items()
+        now = ui.Button(label=NOW)
+
+        async def look(interaction: discord.Interaction):
+            await inspect(interaction, int(self.saved["member"]))
+
+        now.callback = look
+        shown = []
+        for text in self.saved["pages"][self.page]:
+            shown += [ui.Separator(), ui.TextDisplay(text)]
+        self.add_item(
+            ui.Container(
+                ui.Section(
+                    f"## <@{self.saved['member']}>\n"
+                    f"-# Snapshot from <t:{self.saved['at']}:F>",
+                    accessory=now,
+                ),
+                self.page_menu(),
+                *shown,
             )
-        except discord.NotFound:
-            return await interaction.followup.send(
-                f"{NO} <@{self.user_id}> is no longer in the server.", ephemeral=True
-            )
-        panel = Panel(interaction.user)
-        panel.tab, panel.member = "Member", member
-        await panel.look_up(interaction.client)
-        panel.lay_out()
-        await interaction.followup.send(view=panel, ephemeral=True)
+        )
+
+
+async def snapshot(interaction, day, key):
+    """Opens the member as a log message saved them."""
+    if tier(interaction.user) < VIEW:
+        return await interaction.response.send_message(denied(VIEW), ephemeral=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    saved = record.snapshot(day, key)
+    if not saved:
+        return await interaction.followup.send(f"{NO} {TOO_OLD}", ephemeral=True)
+    await interaction.followup.send(view=Snapshot(saved), ephemeral=True)
 
 
 class Economy(commands.Cog):
@@ -529,7 +601,18 @@ class Economy(commands.Cog):
         panel = Panel(interaction.user)
         await interaction.response.send_message(view=panel, ephemeral=True)
 
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        """Answers the button of a log message, which sits beside the text
+        where discord.py does not look for buttons of its own."""
+        pressed = (interaction.data or {}).get("custom_id") or ""
+        if interaction.type != discord.InteractionType.component:
+            return
+        if pressed.startswith(record.SNAPSHOT):
+            await snapshot(interaction, *pressed[len(record.SNAPSHOT) :].split(":"))
+        elif pressed.startswith(record.INSPECT):
+            await inspect(interaction, int(pressed[len(record.INSPECT) :]))
+
 
 async def setup(bot):
-    bot.add_dynamic_items(Inspect)
     await bot.add_cog(Economy(bot))

@@ -72,6 +72,7 @@ def new_box(items):
         "total_items": items,
         "items_remaining": items,
         "rewards": [],
+        "paid": 0,
         "created_at": int(time.time()),
     }
 
@@ -99,35 +100,61 @@ async def pay(user_id, kind, amount, box):
     return {"kind": kind, "amount": amount}
 
 
-async def pay_drop(user_id, rarity, box):
+def roll_drop(rarity):
+    """What a drop of this rarity holds: Beans or Tokens and how many."""
     drops = STAR_DROP_RATES["drops"][rarity]
     drop = random.choices(drops, [drop.get("weight", 1) for drop in drops])[0]
     amount = drop.get("amount") or random.randint(*drop["range"])
-    return await pay(user_id, drop["type"], amount, box)
+    return {"kind": drop["type"], "amount": amount}
 
 
-async def give_effect(user_id, guild_id, box, skip=()):
-    """Puts a timed item in the bag; one the member holds or has running pays Tokens."""
+async def pay_drop(user_id, rarity, box):
+    return await pay(user_id, **roll_drop(rarity), box=box)
+
+
+def roll_effect(user_id, skip=()):
+    """A timed item the member can take; Tokens when they hold or run them all."""
     taken = {*skip, *held(user_id), *running(user_id)}
     free = [item for item in TIMED if item not in taken]
     if not free:
-        reward = await pay(user_id, "tokens", EFFECT_FALLBACK_TOKENS, box)
-        return {**reward, "note": "in place of an effect item"}
+        return {
+            "kind": "tokens",
+            "amount": EFFECT_FALLBACK_TOKENS,
+            "note": "in place of an effect item",
+        }
     item = random.choice(free)
-    keep(user_id, item)
-    ledger.item(item, dropped=1)
-    record.log(
-        user_id,
-        ledger.SOURCES["drop"],
-        f"opened {box}",
-        ledger.named(item, got=True),
-    )
     return {
         "kind": "effect",
         "item": item,
         "name": STORE_ITEMS[item]["name"],
         "note": "Start it with /use",
     }
+
+
+async def give(user_id, rewards, box):
+    """Hands over what was opened: the Beans and Tokens at once, then the items."""
+    total = {
+        kind: sum(reward["amount"] for reward in rewards if reward["kind"] == kind)
+        for kind in ("beans", "tokens")
+    }
+    await wallet.change(user_id, **total, reason="drop", what=f"opened {box}")
+    for reward in rewards:
+        if reward["kind"] == "effect" and reward.get("item"):
+            keep(user_id, reward["item"])
+            ledger.item(reward["item"], dropped=1)
+            record.log(
+                user_id,
+                ledger.SOURCES["drop"],
+                f"opened {box}",
+                ledger.named(reward["item"], got=True),
+            )
+
+
+async def give_effect(user_id, guild_id, box, skip=()):
+    """Puts a timed item in the bag; one the member holds or has running pays Tokens."""
+    reward = roll_effect(user_id, skip)
+    await give(user_id, [reward], box)
+    return reward
 
 
 def in_turn(handler):
@@ -330,6 +357,7 @@ class MegaBoxView(OpenView):
         self.created_at = pending.get("created_at", int(time.time()))
         self.rewards = [reward_of(saved) for saved in pending.get("rewards") or []]
         self.rewards = self.rewards[: self.total_items - pending["items_remaining"]]
+        self.paid = pending.get("paid", len(self.rewards))
 
     @property
     def items_remaining(self):
@@ -354,23 +382,22 @@ class MegaBoxView(OpenView):
         tap.disabled = self.show_summary
         following.disabled = not self.show_summary or self.unopened <= 0
 
-    async def reveal(self, guild_id):
+    async def reveal(self):
+        """Shows the next item. The whole box is handed over after the last one."""
         if len(self.rewards) < MEGA_BOX_BASE:
-            reward = await pay_drop(
-                self.user.id, roll(MEGA_BOX_BASE_RARITY), "a **Mega Box**"
-            )
+            reward = roll_drop(roll(MEGA_BOX_BASE_RARITY))
         else:
             prize = roll(MEGA_BOX_EXTRA)
             if prize == "effect":
                 given = [reward.get("item") for reward in self.rewards]
-                reward = await give_effect(
-                    self.user.id, guild_id, "a **Mega Box**", given
-                )
+                reward = roll_effect(self.user.id, given)
             else:
-                reward = await pay(self.user.id, "tokens", prize, "a **Mega Box**")
+                reward = {"kind": "tokens", "amount": prize}
         self.rewards.append(reward)
         if self.show_summary:
             u_mega_boxes_pending(self.user.id).delete()
+            await give(self.user.id, self.rewards[self.paid :], "a **Mega Box**")
+            self.paid = len(self.rewards)
             if self.unopened <= 0:
                 self.close()
         else:
@@ -381,6 +408,7 @@ class MegaBoxView(OpenView):
             "total_items": self.total_items,
             "items_remaining": self.items_remaining,
             "rewards": self.rewards,
+            "paid": self.paid,
             "created_at": self.created_at,
         }
 
@@ -396,7 +424,7 @@ class MegaBoxView(OpenView):
                 embed=notice(f"{NO_EMOTE} This Mega Box is empty.", "bad"),
                 ephemeral=True,
             )
-        await self.reveal(interaction.guild.id)
+        await self.reveal()
         await self.show(interaction)
 
     @discord.ui.button(
@@ -415,7 +443,7 @@ class MegaBoxView(OpenView):
         ledger.item("mega_box", used=1)
         self.unopened = held - 1
         self.load(new_box(roll_items()))
-        await self.reveal(interaction.guild.id)
+        await self.reveal()
         await self.show(interaction)
 
 
@@ -513,7 +541,7 @@ class Gacha(commands.Cog):
         u_mega_boxes(user.id).set(held)
         ledger.item("mega_box", used=1)
         view = MegaBoxView(user, held, new_box(items))
-        await view.reveal(interaction.guild.id)
+        await view.reveal()
         view.refresh()
         await self.send(interaction, view)
 

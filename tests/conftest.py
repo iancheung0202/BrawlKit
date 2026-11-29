@@ -19,7 +19,11 @@ class Ref:
     def child(self, key):
         return Ref(self.tree, f"{self.path}/{key}")
 
-    def get(self):
+    @property
+    def key(self):
+        return self.path.rsplit("/", 1)[-1]
+
+    def get(self, shallow=False):
         prefix = self.path + "/"
         if self.path in self.tree:
             return self.tree[self.path]

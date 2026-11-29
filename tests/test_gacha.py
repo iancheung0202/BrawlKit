@@ -1,6 +1,6 @@
 import asyncio
 
-from brawl.Currency import gacha, ledger
+from brawl.Currency import events, gacha, ledger, record
 from brawl.Currency.config import MEGA_BOX_ITEMS, STAR_DROP_RATES
 from brawl.Currency.db import (
     u_balance,
@@ -76,11 +76,24 @@ def test_mega_box_takes_one_and_opens_every_item(cafe, monkeypatch):
     assert u_mega_boxes_pending(USER).get()["items_remaining"] == 4
     press = cafe.interaction(USER)
     press.user.id = USER
-    for _ in range(5):
+    record.groups.clear()
+    monkeypatch.setitem(events.handlers, "wallet", {"ledger": ledger.on_wallet})
+    for _ in range(3):
+        asyncio.run(view.children[0].callback(press))
+    assert u_balance(USER).get() == {"Beans": 0, "Tokens": 0} and not record.groups
+    for _ in range(2):
         asyncio.run(view.children[0].callback(press))
     assert view.show_summary and len(view.rewards) == 5
     balance = u_balance(USER).get()
+    for kind in ("Beans", "Tokens"):
+        assert balance[kind] == sum(
+            reward["amount"]
+            for reward in view.rewards
+            if reward["kind"] == kind.lower()
+        )
     assert balance["Beans"] + balance["Tokens"] > 0
+    (group,) = record.groups.values()
+    assert [line[1] for line in group["lines"]] == ["opened a **Mega Box**"]
     gacha.MegaBoxView.active_sessions.clear()
 
 
@@ -114,6 +127,22 @@ def test_a_box_saved_before_the_cards_still_opens():
     }
     old = gacha.reward_of("Effect: `Espresso Shot`")
     assert old["item"] == "chat_boost"
+
+
+def test_a_half_opened_box_from_before_pays_only_what_is_left(cafe):
+    u_balance(USER).set({"Beans": 0, "Tokens": 0})
+    half = {**gacha.new_box(2), "items_remaining": 1}
+    half.pop("paid")
+    half["rewards"] = [{"kind": "beans", "amount": 50}]
+
+    async def finish():
+        resumed = gacha.MegaBoxView(cafe.interaction(USER).user, 0, half)
+        await resumed.reveal()
+        return resumed.rewards[-1]
+
+    last = asyncio.run(finish())
+    assert sum(u_balance(USER).get().values()) == last["amount"]
+    gacha.MegaBoxView.active_sessions.clear()
 
 
 def test_fast_taps_run_one_at_a_time(cafe, monkeypatch):

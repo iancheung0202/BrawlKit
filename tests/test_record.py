@@ -79,17 +79,13 @@ def test_everything_one_action_caused_is_one_message(cafe):
     assert sent["log"]() == []
     asyncio.run(cog.post(later()))
     (mine, _), (theirs, _) = sent["log"]()
-    head, brew, stamp, box, now = mine.splitlines()
+    head, brew, stamp, box = mine.splitlines()
     assert head == f"### <@{USER}>"
     assert brew == f"☕ Started a **Dark Roast**: `-500` {BEAN_EMOTE}"
     assert stamp.endswith(f"Completed **Today's Order**: `+1` {STAMP_EMOTE}")
     assert box.endswith(
         f"Earned `{STAMP_BOX_EVERY}` **Stamps**: "
         f"{ledger.named('mega_box', STAMP_BOXES, got=True)}"
-    )
-    assert now == (
-        f"-# **Current Balance:** `-500` {BEAN_EMOTE}, `0` {TOKEN_EMOTE}, "
-        f"`{STAMP_BOX_EVERY}` {STAMP_EMOTE}"
     )
     assert colors() == [BROWN, GREEN]
     assert f"Earned Beans from **chatting**: `+40` {BEAN_EMOTE}" in theirs
@@ -103,7 +99,6 @@ def test_beans_and_tokens_for_the_same_thing_share_a_line(cafe):
     asyncio.run(cog.post(later()))
     ((text, _),) = sent["log"]()
     assert f"**Leveled up**: `+1,000` {BEAN_EMOTE}, `+1` {TOKEN_EMOTE}" in text
-    assert f"**Current Balance:** `1,000` {BEAN_EMOTE}, `1` {TOKEN_EMOTE}, `0` " in text
 
 
 def test_a_message_says_where_it_happened_and_links_to_it(cafe):

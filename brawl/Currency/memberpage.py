@@ -1,16 +1,23 @@
 """The pages of the staff Member tab: what `/balance` shows a member, as text
 with the details staff need."""
 
+import asyncio
 import time
 from datetime import datetime, timedelta, timezone
 
 from brawl.Currency import boss, heat, ledger, record, settings, wallet
 from brawl.Currency.bag import held, running
+from brawl.Currency.card import item_icon
 from brawl.Currency.chat import chat_limit, chat_today
-from brawl.Currency.config import ROAST_TYPES
+from brawl.Currency.config import (
+    REFERRAL_MASTER_SELLS,
+    REFERRAL_STEPS,
+    REP_PAID_DAILY,
+    ROAST_TYPES,
+)
 from brawl.Currency.db import (
-    u_daily_checkin_streaks,
     u_daily_chat_earnings,
+    u_daily_checkin_streaks,
     u_gambling_limits,
     u_mega_boxes,
     u_pin_message,
@@ -36,12 +43,13 @@ from brawl.Currency.helper import (
     STORE_ITEMS,
     TABLE_EMOTE,
     TOKEN_EMOTE,
+    YES_EMOTE,
     get_current_date_key,
 )
-from brawl.Currency.invitecard import invited_by, month_name, summary
+from brawl.Currency.invitecard import invited_by, invitees, month_name, summary
 from brawl.Currency.levels import get_level
-from brawl.Currency.quests import get_next_daily_reset, order_lines
-from brawl.Currency.stampcard import TIERS, price, redeemed, stamps
+from brawl.Currency.quests import get_next_daily_reset, order_lines, order_tasks
+from brawl.Currency.stampcard import TIERS, price, stamps
 from brawl.TeamFinder.reputationSystem import LIKE, paid_today, rep_of
 from brawl.Utility.topic import APPROVED, REJECTED, settled
 
@@ -54,7 +62,15 @@ PAGES = {
     "History": LB_EMOTE,
 }
 SHOWN = 15  # history lines on a page
-MONTHS = 3  # months of invites shown
+NOT_YET = "Not yet"  # as the /balance cards say it
+EMPTY = "Nothing yet"
+GOT = {
+    "mega_box": f"{MEGA_BOX_EMOTE} Mega Box",
+    "star_drop": f"{STAR_DROP_EMOTE} Star Drop",
+    "nothing": "Nothing",
+    "missed": "Missed",
+    None: NOT_YET,
+}  # what a boss visit gave, as the Chat card names it
 
 
 def when(at):
@@ -74,51 +90,81 @@ def rows(*pairs):
     )
 
 
-async def counter(bot, member):
-    user = member.id
-    beans, tokens = wallet.balance(user)
+def emote(icon, plain=EFFECT_EMOTE):
+    """The emoji of a shop picture, or a plain one before the shop has loaded."""
+    from brawl.Currency.shop import EMOTES
+
+    return EMOTES.get(icon, plain)
+
+
+def item(name):
+    """An item with its emoji in front."""
+    shown = STORE_ITEMS.get(name, {}).get("name", name)
+    return f"{emote(item_icon(name))} **{shown}**"
+
+
+async def xp_total(bot, user):
+    """All the XP a member has earned."""
     leveling = bot.get_cog("Leveling")
-    total = 0
     if leveling and leveling.pool:
-        total = await leveling.pool.fetchval(
+        return await leveling.pool.fetchval(
             "SELECT xp FROM levels WHERE id = $1 AND guild = $2",
             str(user),
             str(MAIN_GUILD_ID),
         )
+
+
+async def counter(bot, member, total=None):
+    """The Counter page. total is the member's XP when it was read already."""
+    user = member.id
+    beans, tokens = wallet.balance(user)
+    total = await xp_total(bot, user) if total is None else total
     level, xp, needed = get_level(total or 0)
     streak = u_daily_checkin_streaks(user).get() or {}
     brew = await bot.get_cog("CurrencySystem").get_active_brew(user)
-    prices = ", ".join(f"{name} {price(user, tier):,}" for tier, name in TIERS.items())
+    tasks = order_tasks(user)
+    done = sum(1 for task in tasks if task[3])
+    prices = ", ".join(
+        f"`{price(user, tier):,}` {TOKEN_EMOTE} ({name})"
+        for tier, name in TIERS.items()
+    )
     top = rows(
         (BEAN_EMOTE, "Beans", f"`{beans:,}`"),
         (TOKEN_EMOTE, "Tokens", f"`{tokens:,}`"),
         (STAMP_EMOTE, "Stamps", f"`{stamps(user):,}`"),
-        ("⭐", "Level", f"`{level}`, `{xp:,}/{needed:,}` XP (`{total or 0:,}` in all)"),
+        (
+            emote("kit/icon_xp", "⭐"),
+            "Level",
+            f"`{level}`, `{xp:,}/{needed:,}` XP, `{total or 0:,}` XP total",
+        ),
         (
             CALENDAR_EMOTE,
             "Clock In",
-            streak.get("last_claim")
-            and f"day `{streak.get('current_streak', 0):,}` in a row "
-            f"(best `{streak.get('all_time_high', 0):,}`), "
-            f"last {when(streak['last_claim'])}",
+            (
+                f"`{streak.get('current_streak', 0):,}`-day streak, "
+                f"best `{streak.get('all_time_high', 0):,}`, "
+                f"last {when(streak['last_claim'])}"
+                if streak.get("last_claim")
+                else NOT_YET
+            ),
         ),
-        (
-            "☕",
-            "Brew",
-            brew
-            and f"{ROAST_TYPES[brew['roast_type']]['name']}, "
-            f"ready {when(brew['end_time'])}"
-            + ", insured" * bool(brew.get("insured")),
-        ),
-        (
-            PASS_EMOTE,
-            "Pass prices",
-            f"{prices} {TOKEN_EMOTE}, `{redeemed(MAIN_GUILD_ID)}/"
-            f"{settings.get('passes')}` redeemed this month",
-        ),
+        (PASS_EMOTE, "Pass prices", prices),
     )
-    order = "\n".join(order_lines(user)) or "Not clocked in today."
-    return [top, f"### {QUEST_EMOTE} Today's Order\n{order}"]
+    order = "\n".join(order_lines(user)) or "Not clocked in today"
+    count = f", `{done}` of `{len(tasks)}` done" if tasks else ""
+    left = brew and brew["end_time"] - time.time()
+    brewing = (
+        f"**{ROAST_TYPES[brew['roast_type']]['name']}**, "
+        + ("Ready to sell" if left <= 0 else f"ready {when(brew['end_time'])}")
+        + ", insured" * bool(brew.get("insured"))
+        if brew
+        else "Nothing brewing"
+    )
+    return [
+        top,
+        f"### {QUEST_EMOTE} Today's Order{count}\n{order}",
+        f"### ☕ Brew Station\n{brewing}",
+    ]
 
 
 async def chat(bot, member):
@@ -127,31 +173,29 @@ async def chat(bot, member):
     drops, resets = heat.drops(user)
     saved = (u_daily_chat_earnings(user).get() or {}).get("reset_time", 0)
     plays = u_gambling_limits(user, get_current_date_key()).get() or {}
-    visits = [
-        "still to come" if visit is None else str(visit).replace("_", " ")
-        for visit in boss.visits(user, MAIN_GUILD_ID)
-    ]
+    visits = [GOT.get(visit, str(visit)) for visit in boss.visits(user, MAIN_GUILD_ID)]
     return [
         rows(
             (
                 CHAT_EMOTE,
-                "Chat Beans today",
-                f"`{chat_today(user):,}/{chat_limit(member, effects):,}`, resets "
+                "Chat Beans",
+                f"`{chat_today(user):,}/{chat_limit(member, effects):,}` today, "
+                "daily cap resets "
                 f"{when(saved if saved > time.time() else get_next_daily_reset())}",
             ),
-            ("🌡️", "Thermometer Beans today", f"`{heat.beans_today(user):,}`"),
             (
-                TOKEN_EMOTE,
-                "Token drops",
-                f"`{len(drops)}/{settings.get('token_drops')}`"
+                "🌡️",
+                "Thermometer",
+                f"`{heat.beans_today(user):,}` {BEAN_EMOTE} today, "
+                f"`{len(drops)}/{settings.get('token_drops')}` Token drops"
                 + (f", resets {when(resets)}" if drops else ""),
             ),
-            ("👔", "Boss visits today", ", ".join(visits) or "none planned"),
+            ("👔", "Boss Inspection", ", ".join(visits) or NOT_YET),
             *(
                 (
                     "🎲",
-                    f"{name.capitalize()} today",
-                    f"`{plays.get(game, 0)}/{settings.get(game)}`",
+                    name.capitalize(),
+                    f"`{plays.get(game, 0)}/{settings.get(game)}` plays today",
                 )
                 for game, name in NAMES.items()
             ),
@@ -161,59 +205,72 @@ async def chat(bot, member):
 
 async def inventory(bot, member):
     user = member.id
-    bag = [STORE_ITEMS[item]["name"] for item in held(user)]
+    pins = (u_pin_message(user).get() or {}).get("count", 0)
     effects = [
-        f"{STORE_ITEMS.get(item, {}).get('name', item)}, ends {when(data['expires_at'])}"
-        + (f", `{data['uses_remaining']}` uses left" if "uses_remaining" in data else "")
-        for item, data in running(user).items()
-    ]
+        f"{item(name)}: active, ends {when(data['expires_at'])}"
+        + (
+            f", `{data['uses_remaining']}` uses left"
+            if "uses_remaining" in data
+            else ""
+        )
+        for name, data in running(user).items()
+    ] + [f"{item(name)}: in bag" for name in held(user)]
     return [
         rows(
             (STAR_DROP_EMOTE, "Star Drops", f"`{u_star_drops(user).get() or 0:,}`"),
             (MEGA_BOX_EMOTE, "Mega Boxes", f"`{u_mega_boxes(user).get() or 0:,}`"),
-            (
-                "📌",
-                "Message Pins",
-                f"`{(u_pin_message(user).get() or {}).get('count', 0):,}`",
-            ),
-            (INVENTORY_EMOTE, "In the bag", ", ".join(bag) or "nothing"),
+            (emote(item_icon("message_pin"), "📌"), "Message Pins", f"`{pins:,}`"),
         ),
-        f"### {EFFECT_EMOTE} Working now\n" + ("\n".join(effects) or "Nothing."),
+        f"### {EFFECT_EMOTE} Effect Items\n"
+        + ("\n".join(effects) or "No effect items yet"),
     ]
 
 
-async def community(bot, member):
+async def community(bot, member, month=None):
+    """The Community page, with who the member invited in the month picked."""
     user = member.id
     tables = bot.get_cog("table")
     table = tables and await tables.get_user_table(user, MAIN_GUILD_ID)
     invites = summary(MAIN_GUILD_ID, user)
-    months = sorted(invited_by(MAIN_GUILD_ID, user), reverse=True)[:MONTHS]
-    return [
+    paid = min(paid_today(user), REP_PAID_DAILY)
+    texts = [
         rows(
             (
                 TABLE_EMOTE,
                 "Table",
-                table
-                and f"{table['name']}, `{len(table.get('members', []))}` seats, "
-                f"`{table.get('weekly_beans', 0):,}` {BEAN_EMOTE} this week, "
-                f"`{(table.get('user_contributions') or {}).get(str(user), 0):,}` "
-                "from them" + ", host" * (table.get("host") == user),
-            ),
-            (
-                INVITES_EMOTE,
-                f"Invites in {invites['month']}",
-                f"`{invites['valid']:,}` valid, `{invites['left']:,}` left, "
-                f"`{invites['total']:,}` in all",
-            ),
-            (
-                INVITES_EMOTE,
-                "Invited",
-                ", ".join(
-                    f"{month_name(key)} `{len(invited_by(MAIN_GUILD_ID, user)[key])}`"
-                    for key in months
+                (
+                    f"**{table['name']}**, `{len(table.get('members', []))}` seated, "
+                    f"`{table.get('weekly_beans', 0):,}` {BEAN_EMOTE} weekly quest total, "
+                    f"`{(table.get('user_contributions') or {}).get(str(user), 0):,}` "
+                    f"{BEAN_EMOTE} from them" + ", host" * (table.get("host") == user)
+                    if table
+                    else "No table yet"
                 ),
             ),
-            (LIKE, "Rep", f"`{rep_of(user):,}`, `{paid_today(user)}` paid today"),
+            (
+                INVITES_EMOTE,
+                "Invites",
+                f"`{invites['valid']:,}` in {invites['month']}, "
+                f"`{invites['left']:,}` left, `{invites['total']:,}` joined",
+            ),
+            (
+                INVITES_EMOTE,
+                "Referral steps",
+                ", ".join(
+                    f"{YES_EMOTE if invites['done'].get(key) else '▫️'} {name}"
+                    + (
+                        f" `{min(invites['done'].get('sells', 0), REFERRAL_MASTER_SELLS)}"
+                        f"/{REFERRAL_MASTER_SELLS}`"
+                    )
+                    * (key == "master_done" and not invites["done"].get(key))
+                    for key, name, *_ in REFERRAL_STEPS
+                ),
+            ),
+            (
+                LIKE,
+                "Rep",
+                f"`{rep_of(user):,}`, `{paid}` of `{REP_PAID_DAILY}` paid today",
+            ),
             (
                 "💬",
                 "Topics",
@@ -221,8 +278,31 @@ async def community(bot, member):
                 f"`{len(settled(REJECTED, user))}` turned down",
             ),
         )
-        or "Nothing yet."
     ]
+    people = invited_by(MAIN_GUILD_ID, user).get(month)
+    if people:
+        economy = bot.get_cog("CurrencySystem")
+        card = await invitees(economy, member.guild, user, month, people, False)
+        shown = [
+            f"<@{member_id}>: `{row['beans']:,}` {BEAN_EMOTE}, "
+            f"`{row['tokens']:,}` {TOKEN_EMOTE}, {row['brew']}"
+            + (f", {row['flag'].capitalize()}" if row["flag"] else "")
+            + ", Left the server" * (not row["here"])
+            for member_id, row in zip(people, card["people"])
+            if row
+        ]
+        more = len(people) - len(shown)
+        texts.append(
+            f"### {INVITES_EMOTE} Invited in {month_name(month)}, `{len(people)}`\n"
+            + "\n".join(shown)
+            + (f"\n-# and `{more}` more" if more else "")
+        )
+    return texts
+
+
+def invite_months(member):
+    """The months a member invited someone in, newest first."""
+    return sorted(invited_by(MAIN_GUILD_ID, member.id), reverse=True)[:25]
 
 
 def history(member, weeks_ago, only):
@@ -233,10 +313,10 @@ def history(member, weeks_ago, only):
     kept = record.history(user)
     lines = [told(entry) for entry in kept if only in (None, entry.get("system"))]
     return [
-        f"### Week of {week}\n"
-        + ("```\n" + "\n".join(table(paid)) + "```" if paid else "Nothing yet."),
+        f"### {ledger.week_name(week)}\n"
+        + ("```\n" + "\n".join(table(paid)) + "```" if paid else EMPTY),
         f"### Latest{f', {only}' if only else ''}\n"
-        + ("\n".join(lines[:SHOWN]) or "Nothing yet."),
+        + ("\n".join(lines[:SHOWN]) or EMPTY),
     ], list(dict.fromkeys(entry.get("system") for entry in kept))
 
 
@@ -265,6 +345,23 @@ READ = {
     "Inventory": inventory,
     "Community": community,
 }
+
+
+async def snapshot(bot, member):
+    """Every page but History as it reads now, for a log message to keep.
+    The pages are read side by side, off the bot's own loop, so it is quick
+    and the bot keeps answering."""
+    total = await xp_total(bot, member.id) or 0
+
+    def read(page):
+        return asyncio.run(
+            page(bot, member, total) if page is counter else page(bot, member)
+        )
+
+    texts = await asyncio.gather(
+        *(asyncio.to_thread(read, page) for page in READ.values())
+    )
+    return dict(zip(READ, texts))
 
 
 async def setup(bot):

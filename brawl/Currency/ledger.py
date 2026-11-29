@@ -101,7 +101,7 @@ def until_next_week(early=timedelta(0)):
     return left.total_seconds() % (7 * 86400)
 
 
-def note(source, user_id, beans=0, tokens=0, stamps=0, have=None, what=None):
+def note(source, user_id, beans=0, tokens=0, stamps=0, what=None):
     """Counts one use of a system and writes it in the member's record."""
     source = source if source in SOURCES else "other"
     week = week_key()
@@ -110,7 +110,7 @@ def note(source, user_id, beans=0, tokens=0, stamps=0, have=None, what=None):
     if stamps:
         record.log(user_id, SOURCES[source], what, record.amounts(stamps=stamps))
     if beans or tokens:
-        record.paid(user_id, source, SOURCES[source], what, beans, tokens, have)
+        record.paid(user_id, source, SOURCES[source], what, beans, tokens)
     # Counted for the week's report, and by day so trends can be drawn.
     for period in (week, f"{DAYS}/{get_current_date_key()}"):
         row = waiting[period][source]
@@ -142,7 +142,7 @@ def item(name, bought=0, dropped=0, used=0):
 
 
 async def on_wallet(user_id, beans=0, tokens=0, reason="other", have=None, what=None):
-    note(reason, user_id, beans=beans, tokens=tokens, have=have, what=what)
+    note(reason, user_id, beans=beans, tokens=tokens, what=what)
 
 
 def save():
@@ -222,6 +222,12 @@ def grid(saved, sort="members"):
     ]
 
 
+def week_name(week):
+    """A week as the panel names it: Week of November 29."""
+    day = datetime.strptime(week, "%Y-%m-%d")
+    return f"Week of {day:%B} {day.day}"
+
+
 def ago(weeks):
     return ("This week", "Last week")[weeks] if weeks < 2 else f"{weeks} weeks ago"
 
@@ -289,9 +295,8 @@ class EconomyView(discord.ui.LayoutView):
         """The chosen week as the parts of one box: both tables and their menus."""
         week = week_key(datetime.now(timezone.utc) - timedelta(weeks=self.weeks_ago))
         saved = g_ledger(MAIN_GUILD_ID).child(week).get() or {}
-        day = datetime.strptime(week, "%Y-%m-%d")
         ui = discord.ui
-        parts = [ui.TextDisplay(f"## Cafe economy\n-# Week of {day:%B} {day.day}")]
+        parts = [ui.TextDisplay(f"## Cafe economy\n-# {week_name(week)}")]
         if saved:
             table = "\n".join(grid(saved, SORTS[self.sort]))
             parts.append(ui.TextDisplay(f"```\n{table}```"))

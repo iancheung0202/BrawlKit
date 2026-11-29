@@ -63,11 +63,11 @@ def summary(guild_id, user_id):
     }
 
 
-async def invitees(economy, guild, user_id, key, people):
+async def invitees(economy, guild, user_id, key, people, pictures=True):
     """What the invitees card needs for one month of invited members."""
     ids = list(people)[:SHOWN]
     members = await roster(guild, ids)
-    avatars = await faces(members)
+    avatars = await faces(members) if pictures else [None] * len(ids)
     balances = await asyncio.gather(
         *(economy.get_balance(int(member_id)) for member_id in ids)
     )
