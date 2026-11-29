@@ -38,11 +38,13 @@ from brawl.Currency.helper import (
     OVERVIEW_EMOTE,
     PASS_EMOTE,
     QUEST_EMOTE,
+    SHOP_EMOTES,
     STAMP_EMOTE,
     STAR_DROP_EMOTE,
     STORE_ITEMS,
     TABLE_EMOTE,
     TOKEN_EMOTE,
+    XP_EMOTE,
     YES_EMOTE,
     get_current_date_key,
 )
@@ -90,17 +92,10 @@ def rows(*pairs):
     )
 
 
-def emote(icon, plain=EFFECT_EMOTE):
-    """The emoji of a shop picture, or a plain one before the shop has loaded."""
-    from brawl.Currency.shop import EMOTES
-
-    return EMOTES.get(icon, plain)
-
-
 def item(name):
     """An item with its emoji in front."""
     shown = STORE_ITEMS.get(name, {}).get("name", name)
-    return f"{emote(item_icon(name))} **{shown}**"
+    return f"{SHOP_EMOTES.get(item_icon(name), EFFECT_EMOTE)} **{shown}**"
 
 
 async def xp_total(bot, user):
@@ -133,7 +128,7 @@ async def counter(bot, member, total=None):
         (TOKEN_EMOTE, "Tokens", f"`{tokens:,}`"),
         (STAMP_EMOTE, "Stamps", f"`{stamps(user):,}`"),
         (
-            emote("kit/icon_xp", "⭐"),
+            XP_EMOTE,
             "Level",
             f"`{level}`, `{xp:,}/{needed:,}` XP, `{total or 0:,}` XP total",
         ),
@@ -219,7 +214,7 @@ async def inventory(bot, member):
         rows(
             (STAR_DROP_EMOTE, "Star Drops", f"`{u_star_drops(user).get() or 0:,}`"),
             (MEGA_BOX_EMOTE, "Mega Boxes", f"`{u_mega_boxes(user).get() or 0:,}`"),
-            (emote(item_icon("message_pin"), "📌"), "Message Pins", f"`{pins:,}`"),
+            (SHOP_EMOTES["items/message_pin"], "Message Pins", f"`{pins:,}`"),
         ),
         f"### {EFFECT_EMOTE} Effect Items\n"
         + ("\n".join(effects) or "No effect items yet"),

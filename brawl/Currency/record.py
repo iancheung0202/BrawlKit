@@ -31,6 +31,7 @@ from brawl.Currency.helper import (
     STAR_DROP_EMOTE,
     TABLE_EMOTE,
     TOKEN_EMOTE,
+    XP_EMOTE,
 )
 from brawl.Utility.style import BLUE, BROWN, GOLD, GREEN, ORANGE, PURPLE, RED
 
@@ -51,7 +52,7 @@ ICONS = {
     "Thermometer": "🌡️",
     "Clock in": CALENDAR_EMOTE,
     "Today's Order": QUEST_EMOTE,
-    "Level up": "⭐",
+    "Level up": XP_EMOTE,
     "Brewing": "☕",
     "Shop": SHOP_EMOTE,
     DROPS: STAR_DROP_EMOTE,

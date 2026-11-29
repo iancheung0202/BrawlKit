@@ -145,22 +145,12 @@ def test_shop_filter_and_page_buttons_relay_the_rows(cafe):
     assert find(view, "filterselection").options[2].default
 
 
-def test_shop_uploads_only_the_emojis_the_bot_is_missing(cafe):
-    from brawl.Currency import shop
+def test_every_shop_picture_has_its_emoji():
+    from brawl.Currency.card import item_icon
+    from brawl.Currency.helper import SHOP_EMOTES, STORE_ITEMS
+    from brawl.Currency.shopcard import REWARD_ICONS
 
-    have = MagicMock()
-    have.name = "Shop_star_drop"
-    have.__str__ = lambda self: "<:Shop_star_drop:1>"
-    cafe.bot.fetch_application_emojis = AsyncMock(return_value=[have])
-    made = AsyncMock(side_effect=lambda name, image: f"<:{name}:2>")
-    cafe.bot.create_application_emoji = made
-    asyncio.run(shop.stock_emotes(cafe.bot))
-    names = [call.kwargs["name"] for call in made.call_args_list]
-    assert "Shop_star_drop" not in names and "Shop_icon_role" in names
-    assert shop.EMOTES["items/star_drop"] == "<:Shop_star_drop:1>"
-    assert shop.EMOTES["items/mega_box"] == "<:Shop_mega_box:2>"
-    assert all(call.kwargs["image"][:4] == b"\x89PNG" for call in made.call_args_list)
-    shop.EMOTES.clear()
+    assert {*map(item_icon, STORE_ITEMS), *REWARD_ICONS} <= set(SHOP_EMOTES)
 
 
 def test_every_shop_item_has_an_icon_and_a_short_description():

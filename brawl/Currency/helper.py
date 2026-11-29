@@ -71,6 +71,32 @@ CHAT_EMOTE = "<:Cafe_chat:1574601930230079590>"
 INVENTORY_EMOTE = "<:Cafe_inventory:1574601934726373438>"
 COMMUNITY_EMOTE = "<:Cafe_community:1574601936517337129>"
 OVERVIEW_EMOTE = "<:Cafe_overview:1573900516856168618>"
+XP_EMOTE = "<:Cafe_xp:1576545253588992240>"
+# The emoji of every shop picture, uploaded to the bot application.
+SHOP_EMOTES = {
+    "items/burnt_to_perfect": "<:Shop_burnt_to_perfect:1574608435029348453>",
+    "items/chat_bean_boost": "<:Shop_chat_bean_boost:1574608437424300198>",
+    "items/chat_boost": "<:Shop_chat_boost:1574608426200473724>",
+    "items/double_daily": "<:Shop_double_daily:1574608424786993213>",
+    "items/free_insurance": "<:Shop_free_insurance:1574608427907551282>",
+    "items/freeze_thermometer": "<:Shop_freeze_thermometer:1574608433586503731>",
+    "items/half_brew_time": "<:Shop_half_brew_time:1574608432156385451>",
+    "items/instant_brew": "<:Shop_instant_brew:1574608430793236560>",
+    "items/mega_box": "<:Shop_mega_box:1574608452519600289>",
+    "items/mega_box_10": "<:Shop_mega_box_10:1574608454432329769>",
+    "items/message_pin": "<:Shop_message_pin:1574608443887853679>",
+    "items/perfect_brew_boost": "<:Shop_perfect_brew_boost:1574608428934893694>",
+    "items/reset_chat_cap": "<:Shop_reset_chat_cap:1574608436476379186>",
+    "items/sell_alarm": "<:Shop_sell_alarm:1574608442302144614>",
+    "items/star_drop": "<:Shop_star_drop:1574608445649461298>",
+    "items/star_drop_10": "<:Shop_star_drop_10:1574608450292420678>",
+    "items/streak_insurance": "<:Shop_streak_insurance:1574608439014072375>",
+    "items/thermometer_boost": "<:Shop_thermometer_boost:1574608440859299891>",
+    "kit/icon_reward": "<:Shop_icon_reward:1574608461587681310>",
+    "kit/icon_role": "<:Shop_icon_role:1574608458123186186>",
+    "kit/icon_shop": "<:Shop_icon_shop:1574608456105599056>",
+    "kit/icon_xp": XP_EMOTE,
+}
 PASS_EMOTE = "<:Cafe_brawlpass:1573874242934800465>"
 PASS_PLUS_EMOTE = "<:Cafe_brawlpassplus:1573874244650270750>"
 

@@ -16,6 +16,7 @@ from brawl.Currency.helper import (
     STAMP_EMOTE,
     STAR_DROP_EMOTE,
     TOKEN_EMOTE,
+    XP_EMOTE,
 )
 from brawl.Utility.style import BROWN, GREEN
 
@@ -98,7 +99,9 @@ def test_beans_and_tokens_for_the_same_thing_share_a_line(cafe):
     asyncio.run(wallet.change(USER, tokens=1, reason="level_up"))
     asyncio.run(cog.post(later()))
     ((text, _),) = sent["log"]()
-    assert f"**Leveled up**: `+1,000` {BEAN_EMOTE}, `+1` {TOKEN_EMOTE}" in text
+    assert (
+        f"{XP_EMOTE} **Leveled up**: `+1,000` {BEAN_EMOTE}, `+1` {TOKEN_EMOTE}" in text
+    )
 
 
 def test_a_message_says_where_it_happened_and_links_to_it(cafe):

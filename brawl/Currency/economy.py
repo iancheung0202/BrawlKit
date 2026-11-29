@@ -21,6 +21,7 @@ from brawl.Currency.helper import (
     SUPER_MODERATOR,
     TOKEN_EMOTE,
     TRIAL_STAFF,
+    XP_EMOTE,
 )
 from brawl.Currency.invitetracker import add_invites
 from brawl.Currency.quests import order_tasks, update_quest
@@ -35,7 +36,7 @@ CHANGES = {
     "tokens": (f"Tokens {TOKEN_EMOTE}", True),
     "star_drops": (f"Star Drops {STAR_DROP_EMOTE}", True),
     "mega_boxes": (f"Mega Boxes {MEGA_BOX_EMOTE}", True),
-    "xp": ("XP", True),
+    "xp": (f"XP {XP_EMOTE}", True),
     "rep": (f"Rep {LIKE}", True),
     "invites": ("Invites", True),
     **{task: (f"Today's Order: {name}", False) for task, name in ORDER_LABELS.items()},

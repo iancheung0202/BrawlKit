@@ -21,7 +21,6 @@ from firebase_admin import db
 
 from brawl.Currency import events, ladder, ledger, record, settings
 from brawl.Currency.card import (
-    ASSETS,
     GOLD,
     GREEN,
     MUTED,
@@ -62,8 +61,7 @@ STEAL = "Reply to steal it"
 
 ROOT = f"{G_ROOT}/{MAIN_GUILD_ID}/golden_bean_event"
 BEAN = "kit/golden_bean"
-EMOJI = "golden_bean"
-FALLBACK = "\U0001fad8"
+EMOJI = "<:golden_bean:1574547656653414410>"
 SWITCH = "golden_bean"  # staff can stop the bean being taken from /economy
 settings.SWITCHES[SWITCH] = "The Golden Bean"
 
@@ -230,7 +228,7 @@ class GoldenBean(commands.Cog):
         self.floored = False  # the floor strip went out for this fall
         self.strip = None  # the last strip posted in chat
         self.between = 0  # messages in its channel since then
-        self.emoji = FALLBACK
+        self.emoji = EMOJI
         self.moved = asyncio.Event()
         self.moved.set()
         if self.holder is not None and self.mark is None:
@@ -597,19 +595,6 @@ class GoldenBean(commands.Cog):
         if not any(r.me and self.ours(r.emoji) for r in message.reactions):
             await self.deleted({spot[1]})
 
-    async def find_emoji(self):
-        try:
-            for emoji in await self.bot.fetch_application_emojis():
-                if emoji.name == EMOJI:
-                    return emoji
-            with open(f"{ASSETS}{BEAN}.png", "rb") as picture:
-                return await self.bot.create_application_emoji(
-                    name=EMOJI, image=picture.read()
-                )
-        except Exception as e:
-            print(f"No Golden Bean emoji, using {FALLBACK}: {e}")
-            return FALLBACK
-
     async def show(self):
         """Saves the holder and moves the reaction to where it belongs now."""
         want = self.mark
@@ -639,7 +624,6 @@ class GoldenBean(commands.Cog):
 
     async def show_loop(self):
         await self.bot.wait_until_ready()
-        self.emoji = await self.find_emoji()
         try:
             await self.check()
         except Exception as e:

@@ -1,5 +1,4 @@
 import asyncio
-import io
 import random
 import time
 
@@ -10,9 +9,7 @@ from discord.ext import commands
 from brawl.Currency import events, ledger, record, settings, wallet
 from brawl.Currency.bag import UseNow, held, keep, note
 from brawl.Currency.balancecard import draw_header
-from brawl.Currency.card import BACKGROUND
-from brawl.Currency.card import icon as picture
-from brawl.Currency.card import item_icon, plain, render
+from brawl.Currency.card import BACKGROUND, item_icon, plain, render
 from brawl.Currency.config import ITEM_STATIONS, SHOP
 from brawl.Currency.db import (
     g_shops,
@@ -34,6 +31,7 @@ from brawl.Currency.helper import (
     PERFECT_BREW_CHANCE,
     REPLY_EMOTE,
     ROAST_TYPES,
+    SHOP_EMOTES,
     STORE_ITEMS,
     TOKEN_EMOTE,
     ULTRA_TIER_ROLE_ID,
@@ -46,7 +44,6 @@ from brawl.Currency.quests import report, update_quest
 from brawl.Currency.shopcard import (
     CLAIM,
     FILTERS,
-    REWARD_ICONS,
     ROLE,
     SORTS,
     SUPERCELL,
@@ -63,7 +60,6 @@ from brawl.Currency.stampcard import stamps
 LOADING = "<a:loading_circle:1393439258886537352>"
 # The shop's sign on its header: color, scene and icon.
 SIGN = ((255, 140, 40), BACKGROUND, "kit/icon_shop")
-EMOTES = {}
 
 # Items that do their work the moment they are bought.
 INSTANT = ("reset_chat_cap", "thermometer_boost", "instant_brew")
@@ -85,20 +81,6 @@ class ShopSelect(discord.ui.Select):
         self.view.rows = g_shops(interaction.guild.id).get() or []
         self.view.page = 0
         await self.view.turn(interaction)
-
-
-async def stock_emotes(bot):
-    """An emoji for every shop picture; one the bot does not have yet is uploaded."""
-    have = {emoji.name: emoji for emoji in await bot.fetch_application_emojis()}
-    for icon in (*map(item_icon, STORE_ITEMS), *REWARD_ICONS):
-        name = f"Shop_{icon.split('/')[-1]}"
-        if name not in have:
-            image = io.BytesIO()
-            picture(icon, 64).save(image, "PNG")
-            have[name] = await bot.create_application_emoji(
-                name=name, image=image.getvalue()
-            )
-        EMOTES[icon] = str(have[name])
 
 
 class ShopView(discord.ui.LayoutView):
@@ -178,7 +160,9 @@ class ShopView(discord.ui.LayoutView):
             ui.TextDisplay(f"-# {self.filter}, page {self.page + 1} of {last + 1}"),
         )
         for spot, item in enumerate(items):
-            text = row(item, self.wallet, EMOTES.get(item["icon"], ""), REPLY_EMOTE)
+            text = row(
+                item, self.wallet, SHOP_EMOTES.get(item["icon"], ""), REPLY_EMOTE
+            )
             box.add_item(ui.Section(text, accessory=self.price(spot, item)))
         if not items:
             box.add_item(ui.TextDisplay("Nothing matches this filter."))
@@ -813,12 +797,6 @@ class Shop(commands.Cog):
         await interaction.response.defer(thinking=True)
         view, file = await open_shop(interaction)
         view.message = await interaction.followup.send(file=file, view=view)
-
-    async def cog_load(self):
-        try:
-            await stock_emotes(self.bot)
-        except discord.HTTPException as error:
-            print(f"Shop emojis not ready: {error}")
 
     @shop.error
     async def shop_error(self, interaction: discord.Interaction, error: Exception):
