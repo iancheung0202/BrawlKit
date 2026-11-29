@@ -89,7 +89,7 @@ class BrawlProfile(commands.Bot):
                         print(f"Loaded {extension} for {self.user}")
         await brawl.tree.sync()
 
-        ticket = import_from_parent("tickets", "Fischl/shared/Tickets/tickets.py")
+        ticket = sys.modules["Fischl.shared.Tickets.tickets"]
 
         daily = self.get_cog("Daily")
         brewing = self.get_cog("Brewing")
