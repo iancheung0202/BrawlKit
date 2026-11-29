@@ -1,9 +1,6 @@
-import io
 from functools import lru_cache
 
 from brawl.Currency.card import (
-    BLACK,
-    BLUE,
     GOLD,
     MUTED,
     SCALE,

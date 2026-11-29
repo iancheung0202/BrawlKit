@@ -1,7 +1,7 @@
 import asyncio
 import io
 import time
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import discord
 import pytest

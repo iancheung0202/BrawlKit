@@ -6,7 +6,6 @@ from brawl.Currency.config import STAMP_GOALS, TUTORIAL_BEANS, TUTORIAL_TOKENS
 from brawl.Currency.db import (
     g_stamp_redemptions,
     u_balance,
-    u_brews,
     u_quests,
     u_stamp_card,
     u_tutorial,

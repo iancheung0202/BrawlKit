@@ -2,10 +2,8 @@ import time
 
 from brawl.Currency import settings
 from brawl.Currency.card import (
-    BLUE,
     GOLD,
     GREEN,
-    GREY,
     MUTED,
     RED,
     SCALE,

@@ -1,7 +1,6 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import discord
 import pytest
 
 from brawl.Currency import ledger, wallet

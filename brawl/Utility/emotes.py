@@ -1,14 +1,6 @@
-import asyncio
-import datetime
-import time
-
 import discord
-import emoji
-import firebase_admin
 from discord import app_commands
 from discord.ext import commands
-from discord.ui import Button, View
-from firebase_admin import db
 
 
 class PaginationView(discord.ui.View):

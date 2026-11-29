@@ -1,18 +1,15 @@
-import asyncio
 import io
 import math
 import os
 import random
 import time
-from datetime import datetime, timezone
 
 import aiohttp
 import asyncpg
 import discord
 from discord import app_commands
-from discord.ext import commands, tasks
-from firebase_admin import db
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from discord.ext import commands
+from PIL import Image, ImageDraw, ImageFont
 
 from brawl.Currency import record
 from brawl.Currency.card import BACKGROUND, plain, render
@@ -25,7 +22,7 @@ from brawl.Currency.config import (
 )
 from brawl.Currency.guide import guide
 from brawl.Currency.ladder import lessons
-from brawl.Currency.panel import framed, notice
+from brawl.Currency.panel import framed
 from brawl.Currency.rewardcard import draw_level_up
 
 LEVEL_REWARDS = {
@@ -106,8 +103,6 @@ class Leveling(commands.Cog):
         booster: bool = False,
         ultra: bool = False,
     ) -> None:
-        from brawl.Currency.helper import BEAN_EMOTE, REPLY_EMOTE, TOKEN_EMOTE
-
         """Add XP to a user and update their level."""
         if not self.pool:
             return
@@ -513,10 +508,8 @@ class Leveling(commands.Cog):
         level_label = "LEVEL"
         level_value = str(int(level))
 
-        rank_label_w = draw.textlength(rank_label, font=label_font)
         rank_value_w = draw.textlength(rank_value, font=big_num_font)
         level_value_w = draw.textlength(level_value, font=big_num_font)
-        level_label_w = draw.textlength(level_label, font=label_font)
 
         rank_x = (
             WIDTH - right_margin - rank_value_w - level_value_w - padding_between - 50

@@ -1,8 +1,6 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import discord
-
 from brawl.Partnership import partnershipSystem as partner
 from tests.conftest import Ref
 

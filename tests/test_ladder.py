@@ -8,13 +8,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import brawl.Currency
-from brawl.Currency import ladder, quests, tutorial
+from brawl.Currency import ladder, tutorial
 from brawl.Currency.config import LADDER, ROAST_TYPES, TUTORIAL_BEANS, TUTORIAL_TOKENS
 from brawl.Currency.db import (
     u_balance,
     u_brews,
     u_daily_checkin_streaks,
-    u_quests,
     u_tutorial,
     u_veteran,
 )

@@ -47,7 +47,6 @@ from brawl.Currency.shopcard import (
     ROLE,
     SORTS,
     SUPERCELL,
-    after,
     bought,
     buyable,
     draw_purchase,

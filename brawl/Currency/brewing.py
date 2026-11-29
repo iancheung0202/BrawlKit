@@ -172,7 +172,6 @@ class Brewing(commands.Cog):
                 "background": BACKGROUND,
             }
             old = message.embeds[0] if message.embeds else None
-            guided = bool(old and (old.title or "").startswith("Step"))
             said = (old.description if old else message.content) or ""
             lines = [line for line in said.split("\n") if "nsur" not in line]
             await interaction.response.edit_message(

@@ -1,6 +1,5 @@
 """The /how pages: one summary card per part of the cafe, drawn once and kept."""
 
-import re
 from functools import lru_cache
 
 from brawl.Currency import settings
@@ -23,7 +22,6 @@ from brawl.Currency.card import (
     shade,
 )
 from brawl.Currency.config import (
-    BOSS_ODDS,
     BOSS_SECONDS,
     CHAT_BOOST_MULTIPLIER,
     CHAT_BOOSTED_REWARD,
@@ -36,7 +34,6 @@ from brawl.Currency.config import (
     ORDER_TASK_LEVELS,
     PERFECT_BREW_CHANCE,
     REFERRAL_ACCOUNT_DAYS,
-    REFERRAL_BRIDGE_STAMPS,
     REFERRAL_STEPS,
     REP_PAID_DAILY,
     REP_TOKENS,
@@ -49,7 +46,6 @@ from brawl.Currency.config import (
     STREAK_BEAN_MULTIPLIER,
     STREAK_DAYS,
     STREAK_TOKENS,
-    TABLE_KICK_DAYS,
     TABLE_QUEST_TYPES,
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
@@ -944,7 +940,6 @@ def item_row(card, y, key, does):
 def effects_page():
     """Every effect item in one table: what it does, costs and how long."""
     count = sum(len(items) for _, _, items in EFFECTS)
-    level = LADDER["effects"][0]
     height = 240 + count * 40 + len(EFFECTS) * 34
     card = page("INVENTORY", "EFFECT ITEMS", height)
     section(card, 124, height - 172, "ITEMS")

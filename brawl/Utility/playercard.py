@@ -12,7 +12,6 @@ from brawl.Currency.card import (
     MUTED,
     RED,
     SCALE,
-    SLOT,
     WHITE,
     Card,
     box,

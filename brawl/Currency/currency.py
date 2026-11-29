@@ -350,7 +350,7 @@ class CurrencySystem(commands.Cog):
                     }
                 )
                 try:
-                    quest_result = await table_cog.check_and_reward_quest(
+                    await table_cog.check_and_reward_quest(
                         MAIN_GUILD_ID, table_data["name"].lower(), new_total_beans
                     )
                 except Exception as e:

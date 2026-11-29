@@ -16,7 +16,6 @@ from brawl.Currency.card import (
     named,
     roster,
 )
-from brawl.Currency.config import REFERRAL_MASTER_SELLS, REFERRAL_STEPS
 from brawl.Currency.db import (
     g_invites_member_data,
     g_invites_monthly,

@@ -2,14 +2,9 @@ import time
 
 from brawl.Currency.card import (
     BLACK,
-    GOLD,
     GREEN,
-    GREY,
     MUTED,
-    SCALE,
-    WHITE,
     Card,
-    icon,
     item_icon,
 )
 from brawl.Currency.helper import STORE_ITEMS

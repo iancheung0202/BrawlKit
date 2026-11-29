@@ -98,7 +98,6 @@ SHOP_EMOTES = {
     "kit/icon_xp": XP_EMOTE,
 }
 PASS_EMOTE = "<:Cafe_brawlpass:1573874242934800465>"
-PASS_PLUS_EMOTE = "<:Cafe_brawlpassplus:1573874244650270750>"
 
 # Coffee Brew
 

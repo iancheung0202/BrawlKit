@@ -1,5 +1,5 @@
-from brawl.Currency.card import BLUE, GOLD, GREEN, MUTED, RED, WHITE, Card
-from brawl.Currency.config import PERFECT_BREW_CHANCE, ROAST_TYPES, UNLOCK_REQ
+from brawl.Currency.card import GOLD, GREEN, MUTED, RED, WHITE, Card
+from brawl.Currency.config import ROAST_TYPES
 
 TINTS = {
     "light": (150, 215, 120),

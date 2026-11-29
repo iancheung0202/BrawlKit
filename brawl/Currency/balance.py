@@ -36,10 +36,9 @@ from brawl.Currency.helper import (
     OVERVIEW_EMOTE,
     SERVER_STORE,
     STORE_ITEMS,
-    YES_EMOTE,
 )
 from brawl.Currency.invitecard import INVITE_HELP, invited_by, summary
-from brawl.Currency.ladder import locked, unlocked
+from brawl.Currency.ladder import unlocked
 from brawl.Currency.levels import get_level
 from brawl.Currency.panel import notice
 from brawl.Currency.quests import get_next_daily_reset, order_tasks, update_quest

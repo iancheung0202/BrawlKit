@@ -521,7 +521,6 @@ class Daily(commands.Cog):
 
             for roleID in roles:
                 role = interaction.guild.get_role(roleID)
-                index = roles.index(roleID)
                 msg = f"{msg}\n**{role.name}** `({len(role.members)})`\n"
                 if len(role.members) == 0:
                     msg = f"{msg}N/A\n"
