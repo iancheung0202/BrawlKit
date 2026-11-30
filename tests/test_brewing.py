@@ -151,3 +151,54 @@ def test_the_log_says_how_a_brew_was_sold():
         "sold a perfect **Dark Roast**, saved from burning, "
         "with the Master Barista bonus"
     )
+
+
+def rolls(monkeypatch, payout):
+    """Fixes the dice: the brew pays `payout` and is never perfect."""
+    from brawl.Currency import brewing
+
+    monkeypatch.setattr(brewing.random, "choices", lambda *a, **k: [payout])
+    monkeypatch.setattr(brewing.random, "random", lambda: 1)
+
+
+def express(cafe, roast, master=False, **brew):
+    """Buys an Express Order on a waiting brew; gives the Tokens it paid and the reply."""
+    from brawl.Currency.db import u_shop_cooldowns
+    from brawl.Currency.helper import MASTER_ROLE_ID
+
+    u_shop_cooldowns(USER, "instant_brew").delete()
+    user(cafe, "balance").set({"Beans": 9000, "Tokens": 0})
+    user(cafe, "inventory/brews/active_brew").set(
+        {"roast_type": roast, "end_time": 9e12, "start_time": 1, **brew}
+    )
+    sent = cafe.interaction(USER)
+    if master:
+        role = MagicMock(id=MASTER_ROLE_ID)
+        sent.guild.get_role.side_effect = lambda id: role if id == role.id else None
+        sent.user.roles = [role]
+    shop = cafe.cogs["Shop"]
+    asyncio.run(shop._process_effect_purchase(sent, USER, "instant_brew"))
+    assert user(cafe, "inventory/brews/active_brew").get() is None
+    return user(cafe, "balance/Tokens").get() or 0, sent
+
+
+def test_express_order_pays_the_master_barista_bonus(cafe, monkeypatch):
+    rolls(monkeypatch, 25)
+    assert express(cafe, "golden")[0] == 25
+    assert express(cafe, "golden", master=True)[0] == 25 + 12
+
+
+def test_express_order_sells_by_the_same_rules_as_sell(cafe, monkeypatch):
+    rolls(monkeypatch, 0)
+    assert express(cafe, "dark")[0] == 0
+    saved = cafe.cogs["Brewing"].get_min_nonzero_reward("dark")
+    assert express(cafe, "dark", insured=True)[0] == saved
+
+
+def test_express_order_says_what_the_sale_paid():
+    from brawl.Currency.shop import sold_now
+
+    sale = {"tokens": 0, "perfect": False, "revived": False, "saved": False, "bonus": 0}
+    assert sold_now(sale) == "Your brew burnt, so it paid nothing."
+    sale.update(tokens=37, bonus=12)
+    assert sold_now(sale) == "Your brew sold for 37 Tokens. Master Barista bonus +12."

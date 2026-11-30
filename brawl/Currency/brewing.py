@@ -384,39 +384,9 @@ class Brewing(commands.Cog):
                 embed=notice(f"```{str(error)}```"), ephemeral=True
             )
 
-    @app_commands.command(name="sell", description="Sell your brewed coffee for Tokens")
-    @app_commands.checks.cooldown(rate=1, per=10.0)
-    async def sell(self, interaction: discord.Interaction):
-        if interaction.guild.id != MAIN_GUILD_ID:
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} You do not have permission to use this command.", "bad"
-                ),
-                ephemeral=True,
-            )
+    async def settle(self, interaction, active_brew, item=""):
+        """Sells a brew by the one set of rules, however it was sold, and gives the sale."""
         user_id = interaction.user.id
-
-        active_brew = await self.economy.get_active_brew(user_id)
-        if not active_brew:
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} You don't have an active brew to sell.", "bad"
-                ),
-                ephemeral=True,
-            )
-
-        current_time = time.time()
-        if current_time < active_brew["end_time"]:
-            return await interaction.response.send_message(
-                embed=notice(
-                    f"{NO_EMOTE} Your brew isn't ready yet! You can sell it <t:{int(active_brew['end_time'])}:R>.",
-                    "bad",
-                ),
-                ephemeral=True,
-            )
-
-        await interaction.response.defer(thinking=True)
-
         roast_type = active_brew["roast_type"]
         payout_info = ROAST_TYPES[roast_type]
         base_payout = random.choices(
@@ -464,7 +434,7 @@ class Brewing(commands.Cog):
             perfect or burnt_to_perfect,
             saved_burn,
             master_bonus,
-        )
+        ) + f" with **{item}**" * bool(item)
         if not tokens:
             record.log(user_id, ledger.SOURCES["brew"], what, "got nothing")
         new_tokens = await self.economy.add_tokens(
@@ -481,7 +451,7 @@ class Brewing(commands.Cog):
             user_id,
             {
                 **active_brew,
-                "sold_time": current_time,
+                "sold_time": time.time(),
                 "tokens_earned": tokens,
                 "perfect": perfect,
                 "insured": insured,
@@ -493,6 +463,92 @@ class Brewing(commands.Cog):
 
         if sync_sell_alarm(user_id, "get"):
             sync_sell_alarm(user_id, "delete", guild_id=interaction.guild.id)
+
+        return {
+            "roast": roast_type,
+            "tokens": tokens,
+            "have": new_tokens,
+            "order": order,
+            "perfect": perfect,
+            "revived": burnt_to_perfect,
+            "insured": insured,
+            "saved": saved_burn,
+            "bonus": master_bonus,
+            "inviter": await self.invitee_sold(interaction) if tokens else "",
+        }
+
+    async def invitee_sold(self, interaction):
+        """Counts a sale toward the inviter's referral steps; gives the line to show."""
+        ref_mapping = g_invites_member_data(interaction.guild.id, interaction.user.id)
+        mapping = ref_mapping.get() or {}
+
+        earned_rewards = ""
+        if mapping and mapping.get("inviter") and mapping.get("is_new", False):
+            if not mapping.get("brew_done", False):
+                log_entry, inviter = await self.economy.process_referral_milestone(
+                    interaction, "trainee", interaction.user
+                )
+                if log_entry:
+                    earned_rewards = f"Your inviter {inviter.mention} earned <@&{TRAINEE_ROLE_ID}> too!"
+
+            log_entry, inviter = await self.economy.process_referral_milestone(
+                interaction, "bridge", interaction.user
+            )
+            if log_entry:
+                await self.economy.log_referral_milestone(log_entry)
+                earned_rewards = (
+                    f"Your inviter {inviter.mention} earned <@&{BRIDGE_ROLE_ID}> too!"
+                )
+
+            master_log, inviter = await self.economy.process_referral_milestone(
+                interaction, "sell", interaction.user
+            )
+            if master_log:
+                await self.economy.log_referral_milestone(master_log)
+                earned_rewards = (
+                    f"Your inviter {inviter.mention} earned <@&{MASTER_ROLE_ID}> too!"
+                )
+
+        return earned_rewards
+
+    @app_commands.command(name="sell", description="Sell your brewed coffee for Tokens")
+    @app_commands.checks.cooldown(rate=1, per=10.0)
+    async def sell(self, interaction: discord.Interaction):
+        if interaction.guild.id != MAIN_GUILD_ID:
+            return await interaction.response.send_message(
+                embed=notice(
+                    f"{NO_EMOTE} You do not have permission to use this command.", "bad"
+                ),
+                ephemeral=True,
+            )
+        user_id = interaction.user.id
+
+        active_brew = await self.economy.get_active_brew(user_id)
+        if not active_brew:
+            return await interaction.response.send_message(
+                embed=notice(
+                    f"{NO_EMOTE} You don't have an active brew to sell.", "bad"
+                ),
+                ephemeral=True,
+            )
+
+        current_time = time.time()
+        if current_time < active_brew["end_time"]:
+            return await interaction.response.send_message(
+                embed=notice(
+                    f"{NO_EMOTE} Your brew isn't ready yet! You can sell it <t:{int(active_brew['end_time'])}:R>.",
+                    "bad",
+                ),
+                ephemeral=True,
+            )
+
+        await interaction.response.defer(thinking=True)
+
+        sale = await self.settle(interaction, active_brew)
+        roast_type, tokens, new_tokens = sale["roast"], sale["tokens"], sale["have"]
+        order, insured, saved_burn = sale["order"], sale["insured"], sale["saved"]
+        perfect, burnt_to_perfect = sale["perfect"], sale["revived"]
+        master_bonus = sale["bonus"]
 
         lines = []
         notes = []
@@ -541,37 +597,8 @@ class Brewing(commands.Cog):
             if len(notes) < 2:
                 notes.append((random.choice(flavor_notes[roast_type]), MUTED))
 
-            ref_mapping = g_invites_member_data(
-                interaction.guild.id, interaction.user.id
-            )
-            mapping = ref_mapping.get() or {}
-
-            if mapping and mapping.get("inviter") and mapping.get("is_new", False):
-                earned_rewards = ""
-
-                if not mapping.get("brew_done", False):
-                    log_entry, inviter = await self.economy.process_referral_milestone(
-                        interaction, "trainee", interaction.user
-                    )
-                    if log_entry:
-                        earned_rewards = f"Your inviter {inviter.mention} earned <@&{TRAINEE_ROLE_ID}> too!"
-
-                log_entry, inviter = await self.economy.process_referral_milestone(
-                    interaction, "bridge", interaction.user
-                )
-                if log_entry:
-                    await self.economy.log_referral_milestone(log_entry)
-                    earned_rewards = f"Your inviter {inviter.mention} earned <@&{BRIDGE_ROLE_ID}> too!"
-
-                master_log, inviter = await self.economy.process_referral_milestone(
-                    interaction, "sell", interaction.user
-                )
-                if master_log:
-                    await self.economy.log_referral_milestone(master_log)
-                    earned_rewards = f"Your inviter {inviter.mention} earned <@&{MASTER_ROLE_ID}> too!"
-
-                if earned_rewards:
-                    lines.append(f"<:Information:855023058255478794> {earned_rewards}")
+            if sale["inviter"]:
+                lines.append(f"<:Information:855023058255478794> {sale['inviter']}")
 
         guide = await self.economy.tutorial_manager.advance(user_id, "sell")
         title = f"{ROAST_TYPES[roast_type]['name']} {'sold' if tokens else 'burnt'}"

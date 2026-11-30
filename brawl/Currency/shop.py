@@ -1,5 +1,4 @@
 import asyncio
-import random
 import time
 
 import discord
@@ -13,7 +12,6 @@ from brawl.Currency.card import BACKGROUND, item_icon, plain, render
 from brawl.Currency.config import ITEM_STATIONS, SHOP
 from brawl.Currency.db import (
     g_shops,
-    sync_sell_alarm,
     u_balance,
     u_daily_chat_earnings,
     u_mega_boxes,
@@ -28,9 +26,7 @@ from brawl.Currency.helper import (
     BEAN_EMOTE,
     MAIN_GUILD_ID,
     NO_EMOTE,
-    PERFECT_BREW_CHANCE,
     REPLY_EMOTE,
-    ROAST_TYPES,
     SHOP_EMOTES,
     STORE_ITEMS,
     TOKEN_EMOTE,
@@ -62,6 +58,19 @@ SIGN = ((255, 140, 40), BACKGROUND, "kit/icon_shop")
 
 # Items that do their work the moment they are bought.
 INSTANT = ("reset_chat_cap", "thermometer_boost", "instant_brew")
+
+
+def sold_now(sale):
+    """What a member reads when an item sold their brew on the spot."""
+    if not sale["tokens"]:
+        return "Your brew burnt, so it paid nothing."
+    return (
+        f"Your brew sold for {sale['tokens']} Tokens."
+        + " It was a perfect brew." * bool(sale["perfect"] or sale["revived"])
+        + " Insurance saved it from burning."
+        * bool(sale["saved"] and not sale["revived"])
+        + f" Master Barista bonus +{sale['bonus']}." * bool(sale["bonus"])
+    )
 
 
 class ShopSelect(discord.ui.Select):
@@ -1126,51 +1135,11 @@ class Shop(commands.Cog):
                     ),
                 )
 
-            roast_type = active_brew["roast_type"]
-            roast_data = ROAST_TYPES[roast_type]
-
-            rewards = roast_data["payout"]
-            weights = roast_data["weights"]
-            tokens_earned = random.choices(rewards, weights=weights)[0]
-
-            is_perfect = False
-            if tokens_earned > 0:
-                active_effects = (
-                    await self.economy.effect_manager.get_user_active_effects(user_id)
-                )
-                perfect_chance = (
-                    25
-                    if "perfect_brew_boost" in active_effects
-                    else PERFECT_BREW_CHANCE
-                )
-
-                if random.randint(1, 100) <= perfect_chance:
-                    is_perfect = True
-                    tokens_earned += random.randint(3, 8)
-
-            await self.economy.add_tokens(
-                user_id,
-                tokens_earned,
-                reason="brew",
-                what=f"sold a **{roast_data['name']}** with **Instant Brew**",
+            sale = await self.bot.get_cog("Brewing").settle(
+                interaction, active_brew, item_data["name"]
             )
-            order += await update_quest(
-                user_id, interaction.guild.id, {"brew_sells": 1}, self.bot
-            )
-            await self.economy.remove_active_brew(user_id)
-            await self.economy.update_brew_stats_on_sell(
-                user_id,
-                tokens_earned,
-                roast_type,
-                is_perfect,
-                active_brew.get("insured", False),
-                False,
-            )
-
-            if sync_sell_alarm(user_id, "get"):
-                sync_sell_alarm(user_id, "delete", guild_id=interaction.guild.id)
-
-            effect_msg = f"Your brew sold for {tokens_earned} Tokens.{' It was a perfect brew.' if is_perfect else ''}"
+            order += sale["order"]
+            effect_msg = sold_now(sale)
 
         elif item_id == "star_drop" or item_id == "star_drop_10":
             amount_to_buy = 10 if item_id == "star_drop_10" else 1
