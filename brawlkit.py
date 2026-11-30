@@ -137,7 +137,6 @@ class BrawlProfile(commands.Bot):
         print(f"{self.user} has connected to Discord! ({self.user.id})")
         self.loop.create_task(self.status_task())
 
-        chn = self.get_channel(1036314355169513482)
         ref = db.reference("/Vanity Uptime")
         status = ref.get()
         if status:
@@ -152,13 +151,6 @@ class BrawlProfile(commands.Bot):
         }
         for key, value in data.items():
             ref.push().set(value)
-        embed = discord.Embed(
-            title="<a:online:1417419326582947860> Bot Online",
-            description=f"**Date:** <t:{new}:D>\n**Time:** <t:{new}:t>\n\n**Servers in:** {len(self.guilds)}\n**Discord Version:** {discord.__version__}",
-            colour=0x7BE81B,
-        )
-        embed.timestamp = datetime.datetime.now(datetime.timezone.utc)
-        await chn.send(embed=embed)
 
 
 brawl = BrawlProfile()
