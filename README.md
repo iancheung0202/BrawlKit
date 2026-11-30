@@ -126,6 +126,12 @@ open('beans.jpg', 'wb').write(PAGES['beans'][1]())
 
 You can't run your own copy of the bot, sorry. It's tied to the cafe's database and server IDs, and it loads some shared code that isn't in this repository. I test changes live after I merge them.
 
+## Deployment
+
+Every push to `main` is deployed by the `deploy` job in `.github/workflows`. It connects to the server over SSH, pulls `main` and runs `scripts/deploy.sh`, which rebuilds and restarts the containers, checks they stay up and goes back to the last good commit if they do not.
+
+The job needs three repository secrets: `VPS_SSH_KEY` (private key that is only allowed to deploy), `VPS_HOST` (`user@host`) and `VPS_KNOWN_HOSTS` (the server's host key line). To deploy by hand, run `scripts/deploy.sh` on the server.
+
 ## Configuration
 
 Secrets come from a `.env` file that is never committed. `.env.example` lists the names the bot needs:
