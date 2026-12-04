@@ -6,7 +6,7 @@ import pytest
 
 from brawl.Currency import goldenbean, record
 from brawl.Currency.db import u_mega_boxes
-from brawl.Currency.helper import MAIN_CHAT_CHANNELS
+from brawl.Currency.helper import MAIN_CHAT_CHANNELS, MAIN_GUILD_ID
 
 A, B, C = 11, 12, 13
 MAIN, OTHER = MAIN_CHAT_CHANNELS[0], MAIN_CHAT_CHANNELS[1]
@@ -493,6 +493,10 @@ def test_golden_shows_the_top_and_where_you_stand(cafe, event, clock):
     asyncio.run(event.golden.callback(event, interaction))
     sent = interaction.followup.send.await_args.kwargs
     assert sent["ephemeral"] and sent["file"].filename == "bean.png"
+    link = f"https://discord.com/channels/{MAIN_GUILD_ID}/{MAIN}/1"
+    assert sent["content"] == f"Member holding the bean: <@1> ({link})"
+    event.drop()
+    assert event.holding() is None
     pressed = cafe.interaction(1)
     pressed.data = {"custom_id": "golden_info"}
     asyncio.run(event.on_interaction(pressed))

@@ -485,6 +485,13 @@ class GoldenBean(commands.Cog):
         if board["rows"]:
             await self.post(draw_board, board)
 
+    def holding(self):
+        """Who holds the bean, with a link to the message that took it."""
+        if self.holder is None or self.mark is None:
+            return None
+        link = "https://discord.com/channels/{}/{}/{}".format(MAIN_GUILD_ID, *self.mark)
+        return f"Member holding the bean: <@{self.holder}> ({link})"
+
     @app_commands.command(
         name="golden", description="Golden Bean: the top 5 and your own tickets"
     )
@@ -492,7 +499,9 @@ class GoldenBean(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         board = await self.standing(interaction.user.id)
         await interaction.followup.send(
-            file=await render(draw_board, board, name="bean"), ephemeral=True
+            content=self.holding(),
+            file=await render(draw_board, board, name="bean"),
+            ephemeral=True,
         )
 
     @commands.Cog.listener()
