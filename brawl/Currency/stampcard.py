@@ -7,6 +7,8 @@ from brawl.Currency import events, ledger, record, settings, wallet
 from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
     LEGACY_STAMP_GOALS,
+    ORDER_STAMP_WORD,
+    ORDER_STAMPS,
     STAMP_BOX_EVERY,
     STAMP_BOXES,
     STAMP_GOALS,
@@ -103,7 +105,7 @@ class StampCard(commands.Cog):
         card = u_stamp_card(user_id)
         if (card.get() or {}).get("last_stamp") == today:
             return
-        add(user_id, 1, today, source="order")
+        add(user_id, ORDER_STAMPS, today, source="order")
 
     async def summary(self, user, guild):
         await update_quest(user.id, guild.id, {}, self.bot, refresh_only=True)
@@ -141,7 +143,7 @@ class StampCard(commands.Cog):
             return await interaction.response.send_message(
                 embed=notice(
                     f"{NO_EMOTE} **{tier.name}** needs {STAMP_EMOTE} `{goal}` Stamps. You have `{count}`.\n"
-                    f"Finish Today's Order to earn {STAMP_EMOTE} 1 Stamp.",
+                    f"Finish Today's Order to earn {STAMP_EMOTE} {ORDER_STAMPS} {ORDER_STAMP_WORD}.",
                     "bad",
                 ),
                 ephemeral=True,

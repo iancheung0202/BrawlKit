@@ -13,6 +13,9 @@ from brawl.Currency.chat import chat_limit, chat_today
 from brawl.Currency.config import (
     BREW,
     LUCKY_DAILY_CHANCE,
+    ORDER_STAMP_WORD,
+    ORDER_STAMPS,
+    REFERRAL_MASTER_SELLS,
     SELL,
     SHOP,
     STAMP_GOALS,
@@ -64,8 +67,8 @@ def store_panel():
         ),
         (
             f"# {PASS_EMOTE} Brawl Pass\n"
-            f"Clocking in starts Today's Order. Each finished order is {STAMP_EMOTE} `1` "
-            f"Stamp, and `{STAMP_GOALS['brawl_pass']}` Stamps get you a **Brawl Pass**.\n"
+            f"Clocking in starts Today's Order. Each finished order is {STAMP_EMOTE} `{ORDER_STAMPS}` "
+            f"{ORDER_STAMP_WORD}, and `{STAMP_GOALS['brawl_pass']}` Stamps get you a **Brawl Pass**.\n"
             f"-# {REPLY_EMOTE} *Pick a topic in the menu below to see how each part works.*"
         ),
     )
@@ -388,7 +391,7 @@ class Daily(commands.Cog):
                 1341977931404017664: "Servers owners whose servers are partnered with us",
                 1395352783028486164: "Members who have won a giveaway and received their prizes",
                 1393001227163275465: "The member that chatted the most in the previous week",
-                1397423709618307082: "Members whose invitees sold a total of 3 brews",
+                1397423709618307082: f"Members whose invitees sold a total of {REFERRAL_MASTER_SELLS} brews",
                 1397644914799542402: "Members whose invitees sold a total of 1 brew",
                 1397644919845163089: "Members whose invitees brewed their first coffee",
                 1159624417521979483: "Members who have access to old archived channels",

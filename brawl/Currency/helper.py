@@ -5,13 +5,17 @@ import discord
 from firebase_admin import db
 
 from brawl.Currency.config import (
+    CHAT_BOOSTED_REWARD,
+    CHAT_REWARD,
     DAILY_GAMBLING_LIMITS,
     MAX_BUTTON_WELCOMES,
+    PERFECT_BREW_BOOSTED_CHANCE,
     PERFECT_BREW_CHANCE,
     ROAST_TYPES,
     STAMP_PRICE_RANGES,
     STAR_DROP_RATES,
     TABLE_QUEST_TYPES,
+    THERMOMETER_BOOST,
     UNLOCK_REQ,
     WELCOME_BUTTON_REWARD,
 )
@@ -433,7 +437,7 @@ STORE_ITEMS = {
     "double_daily": {
         "name": "Daily Doubler",
         "price": "7 tokens",
-        "description": "Doubles your Clock In rewards for 7 days.",
+        "description": "Doubles your Clock In rewards for {time}.",
         "effect": apply_double_daily,
         "cooldown": 1209600,  # 14 days
         "duration": 604800,  # 7 days
@@ -441,7 +445,7 @@ STORE_ITEMS = {
     "chat_boost": {
         "name": "Espresso Shot",
         "price": "3 tokens",
-        "description": "Triples your chat Beans and daily cap for 1 hour.",
+        "description": "Triples your chat Beans and daily cap for {time}.",
         "effect": apply_chat_boost,
         "cooldown": 604800,  # 7 days
         "duration": 3600,  # 1 hour
@@ -449,7 +453,7 @@ STORE_ITEMS = {
     "free_insurance": {
         "name": "Barista's Protection",
         "price": "2 tokens",
-        "description": "Insures every brew for free for 7 days.",
+        "description": "Insures every brew for free for {time}.",
         "effect": apply_free_insurance,
         "cooldown": 604800,  # 7 days
         "duration": 604800,  # 7 days
@@ -457,7 +461,7 @@ STORE_ITEMS = {
     "perfect_brew_boost": {
         "name": "Expert Barista",
         "price": "10 tokens",
-        "description": "Raises your perfect brew chance from 2% to 25% for 3 days.",
+        "description": f"Raises your perfect brew chance from {PERFECT_BREW_CHANCE}% to {PERFECT_BREW_BOOSTED_CHANCE}% for {{time}}.",
         "effect": apply_perfect_brew_boost,
         "cooldown": 864000,  # 10 days
         "duration": 259200,  # 3 days
@@ -473,7 +477,7 @@ STORE_ITEMS = {
     "half_brew_time": {
         "name": "Turbo Brewing",
         "price": "12 tokens",
-        "description": "Halves every brew time for 7 days.",
+        "description": "Halves every brew time for {time}.",
         "effect": apply_half_brew_time,
         "cooldown": 864000,  # 10 days
         "duration": 604800,  # 7 days
@@ -481,7 +485,7 @@ STORE_ITEMS = {
     "freeze_thermometer": {
         "name": "Thermometer Freezer",
         "price": "10 tokens",
-        "description": "Holds the thermometer where it is for 1 hour.",
+        "description": "Holds the thermometer where it is for {time}.",
         "effect": apply_freeze_thermometer,
         "cooldown": 172800,  # 48 hours
         "duration": 3600,  # 1 hour
@@ -489,7 +493,7 @@ STORE_ITEMS = {
     "burnt_to_perfect": {
         "name": "Resurrection",
         "price": "4000 beans",
-        "description": "Turns your burnt brews into perfect brews for 7 days.",
+        "description": "Turns your burnt brews into perfect brews for {time}.",
         "effect": apply_burnt_to_perfect,
         "cooldown": 864000,  # 10 days
         "duration": 604800,  # 7 days
@@ -505,7 +509,7 @@ STORE_ITEMS = {
     "chat_bean_boost": {
         "name": "Chat Bean Boost",
         "price": "500 beans",
-        "description": "Raises each chat reward from 100–200 to 150–300 Beans for 24 hours.",
+        "description": f"Raises each chat reward from {CHAT_REWARD[0]}–{CHAT_REWARD[1]} to {CHAT_BOOSTED_REWARD[0]}–{CHAT_BOOSTED_REWARD[1]} Beans for {{time}}.",
         "effect": apply_chat_bean_boost,
         "cooldown": 172800,  # 48 hours
         "duration": 86400,  # 24 hours
@@ -513,7 +517,7 @@ STORE_ITEMS = {
     "streak_insurance": {
         "name": "Streak Shield",
         "price": "6 tokens",
-        "description": "Saves and restores your streak once if you miss a day. Lasts 30 days.",
+        "description": "Saves and restores your streak once if you miss a day. Lasts {time}.",
         "effect": apply_streak_insurance,
         "cooldown": 2592000,  # 30 days
         "duration": 2592000,  # 30 days
@@ -521,7 +525,7 @@ STORE_ITEMS = {
     "thermometer_boost": {
         "name": "Fuel Injection",
         "price": "3 tokens",
-        "description": "Heats the thermometer by 30 points right away.",
+        "description": f"Heats the thermometer by {THERMOMETER_BOOST} points right away.",
         "effect": apply_empty,
         "cooldown": 86400,  # 24 hours
         "duration": 0,  # Instant
@@ -529,7 +533,7 @@ STORE_ITEMS = {
     "sell_alarm": {
         "name": "Sell Alarm",
         "price": "3 tokens",
-        "description": "Sends you a DM when a brew is ready to sell. Lasts 30 days.",
+        "description": "Sends you a DM when a brew is ready to sell. Lasts {time}.",
         "effect": apply_sell_alarm,
         "cooldown": 2592000,  # 30 days
         "duration": 2592000,  # 30 days
@@ -575,6 +579,22 @@ STORE_ITEMS = {
         "duration": 0,
     },
 }
+UNITS = ((86400, "day"), (3600, "hour"), (60, "minute"))
+
+
+def lasts(seconds):
+    """A length of time in its largest unit: 7 days, 1 hour."""
+    size, unit = next(unit for unit in UNITS if seconds >= unit[0])
+    count = round(seconds / size)
+    return f"{count:,} {unit}{'s' * (count != 1)}"
+
+
+# A description says how long its item lasts from the duration beside it.
+for _item in STORE_ITEMS.values():
+    if _item["duration"]:
+        _item["description"] = _item["description"].replace(
+            "{time}", lasts(_item["duration"])
+        )
 
 
 async def setup(bot):

@@ -9,7 +9,12 @@ from brawl.Currency import events, ledger, record, settings, wallet
 from brawl.Currency.bag import UseNow, held, keep, note
 from brawl.Currency.balancecard import draw_header
 from brawl.Currency.card import BACKGROUND, item_icon, plain, render
-from brawl.Currency.config import ITEM_STATIONS, SHOP
+from brawl.Currency.config import (
+    ITEM_STATIONS,
+    SHOP,
+    THERMOMETER_BOOST,
+    THERMOMETER_MAX,
+)
 from brawl.Currency.db import (
     g_shops,
     u_balance,
@@ -1119,8 +1124,8 @@ class Shop(commands.Cog):
 
         elif item_id == "thermometer_boost":
             current_heat = self.economy.thermometer_heat
-            boost_amount = 30
-            new_heat = min(130, current_heat + boost_amount)
+            boost_amount = THERMOMETER_BOOST
+            new_heat = min(THERMOMETER_MAX, current_heat + boost_amount)
             await self.economy.set_heat(new_heat)
             effect_msg = f"The thermometer is now at {new_heat}."
 

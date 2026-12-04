@@ -15,6 +15,7 @@ from brawl.Currency.config import (
     BOSS_LATE_SECONDS,
     REFERRAL_ACCOUNT_DAYS,
     REFERRAL_BRIDGE_STAMPS,
+    REFERRAL_MASTER_PERCENT,
     REFERRAL_MASTER_SELLS,
     REFERRAL_TRAINEE_STAMPS,
     THERMOMETER_COOLING,
@@ -542,8 +543,8 @@ class CurrencySystem(commands.Cog):
             ):
                 milestone["master_done"] = True
                 role_granted = MASTER_ROLE_ID
-                reward_message = f"🏆 Your invitees sold {REFERRAL_MASTER_SELLS} coffees! You unlocked the `Master Barista` role and now **earn {TOKEN_EMOTE} `+50%` Tokens on every sell this month**."
-                log_entry = f"🎯 **Milestone Reached:** <@&{MASTER_ROLE_ID}>\n🎁 **Reward:** `+`1 Token per future brew for {inviter.mention} (inviter)\n👤 **Invitee:** {invitee.mention}"
+                reward_message = f"🏆 Your invitees sold {REFERRAL_MASTER_SELLS} coffees! You unlocked the `Master Barista` role and now **earn {TOKEN_EMOTE} `{REFERRAL_MASTER_PERCENT}` Tokens on every sell this month**."
+                log_entry = f"🎯 **Milestone Reached:** <@&{MASTER_ROLE_ID}>\n🎁 **Reward:** `{REFERRAL_MASTER_PERCENT}` Tokens on every sell this month for {inviter.mention} (inviter)\n👤 **Invitee:** {invitee.mention}"
 
         color = discord.Color.blurple()
         if role_granted:

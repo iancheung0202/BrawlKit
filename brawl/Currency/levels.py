@@ -17,6 +17,8 @@ from brawl.Currency.config import (
     LADDER,
     XP_BOOSTER_MULTIPLIER,
     XP_COOLDOWN,
+    XP_LEVEL_BASE,
+    XP_LEVEL_STEP,
     XP_PER_MESSAGE,
     XP_ULTRA_MULTIPLIER,
 )
@@ -38,7 +40,7 @@ LEVEL_REWARDS = {
 
 def xp_for_level(level: int) -> int:
     """XP required to go from this level to the next."""
-    return (100 * level) + 75
+    return XP_LEVEL_STEP * level + XP_LEVEL_BASE
 
 
 def level_up_reward(level: int) -> tuple:

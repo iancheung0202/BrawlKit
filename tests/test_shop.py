@@ -301,3 +301,16 @@ def test_only_the_member_who_opened_the_shop_can_press_its_buttons(cafe):
     assert not asyncio.run(sent["view"].interaction_check(other))
     assert "not the author" in text(other.response.send_message.call_args)
     assert asyncio.run(sent["view"].interaction_check(cafe.interaction(USER)))
+
+
+def test_item_descriptions_say_the_numbers_the_code_uses():
+    from brawl.Currency import config
+    from brawl.Currency.helper import STORE_ITEMS, lasts
+
+    for item in STORE_ITEMS.values():
+        assert "{" not in item["description"]
+    for key in ("double_daily", "chat_boost", "sell_alarm", "perfect_brew_boost"):
+        assert lasts(STORE_ITEMS[key]["duration"]) in STORE_ITEMS[key]["description"]
+    boosted = f"to {config.PERFECT_BREW_BOOSTED_CHANCE}%"
+    assert boosted in STORE_ITEMS["perfect_brew_boost"]["description"]
+    assert config.REFERRAL_MASTER_REWARD == "+50% every sell this month"

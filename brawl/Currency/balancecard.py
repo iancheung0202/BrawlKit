@@ -27,6 +27,8 @@ from brawl.Currency.card import (
 )
 from brawl.Currency.config import (
     LADDER,
+    ORDER_STAMP_WORD,
+    ORDER_STAMPS,
     REFERRAL_MASTER_SELLS,
     REFERRAL_STEPS,
     REP_PAID_DAILY,
@@ -139,7 +141,15 @@ def draw_order(card, tasks, store):
     done = sum(task[2] for task in tasks)
     card.text(420, 42, f"{done} of {len(tasks)} done", 20, GOLD, "ra")
     card.icon("kit/icon_ranked_round_token", 46, 247, 20)
-    card.text(72, 250, "Complete all for 1 Stamp", 14, GOLD, "la", 2)
+    card.text(
+        72,
+        250,
+        f"Complete all for {ORDER_STAMPS} {ORDER_STAMP_WORD}",
+        14,
+        GOLD,
+        "la",
+        2,
+    )
     for row, (name, state, finished, part) in enumerate(tasks):
         card.task(46, 76 + row * 58, 374, name, state, finished, part)
     card.next_order(420, 250, "ra")

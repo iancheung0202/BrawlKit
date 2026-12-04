@@ -11,6 +11,7 @@ from discord.ui import Modal, TextInput
 from brawl.Currency import events, settings
 from brawl.Currency.card import BACKGROUND, faces, plain, render, roster
 from brawl.Currency.config import (
+    TABLE_KICK_DAYS,
     TABLE_SEATS,
     TABLE_SEATS_NEEDED,
     TABLE_WINNER_STAMPS,
@@ -485,8 +486,8 @@ class TableSystem(commands.GroupCog, name="table"):
 
         if kick_time:
             elapsed = time.time() - kick_time
-            if elapsed < 1209600:
-                remaining = 1209600 - elapsed
+            if elapsed < TABLE_KICK_DAYS * 86400:
+                remaining = TABLE_KICK_DAYS * 86400 - elapsed
                 future_time = int(time.time() + remaining)
                 return await interaction.response.send_message(
                     embed=notice(
@@ -942,7 +943,7 @@ class TableSystem(commands.GroupCog, name="table"):
             try:
                 await user.send(
                     embed=notice(
-                        f"You were removed from {table_data['name']} and cannot rejoin for 14 days.",
+                        f"You were removed from {table_data['name']} and cannot rejoin for {TABLE_KICK_DAYS} days.",
                         "bad",
                     )
                 )
@@ -951,7 +952,7 @@ class TableSystem(commands.GroupCog, name="table"):
 
         await interaction.response.send_message(
             embed=notice(
-                f"{YES_EMOTE} Kicked <@{user.id}> from the table. They cannot rejoin for 14 days.",
+                f"{YES_EMOTE} Kicked <@{user.id}> from the table. They cannot rejoin for {TABLE_KICK_DAYS} days.",
                 "good",
             )
         )

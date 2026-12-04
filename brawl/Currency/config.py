@@ -34,6 +34,8 @@ ROAST_TYPES = {
 }
 
 PERFECT_BREW_CHANCE = 2  # percent
+PERFECT_BREW_BOOSTED_CHANCE = 25  # percent, with Expert Barista
+PERFECT_BREW_MULTIPLIER = 2
 
 UNLOCK_REQ = 20  # for golden roast
 
@@ -81,6 +83,7 @@ STAR_DROP_RATES = {
 
 WELCOME_BUTTON_REWARD = 500
 WELCOME_TOKEN_CHANCE = 0.05
+WELCOME_TOKENS = 1
 
 MAX_BUTTON_WELCOMES = 10
 
@@ -114,6 +117,8 @@ LEGACY_STAMP_GOALS = {
 }
 
 ORDER_CHAT_BEANS = 1000
+ORDER_STAMPS = 1
+ORDER_STAMP_WORD = "Stamp" + "s" * (ORDER_STAMPS != 1)
 
 ORDER_STATION_TASKS = 2
 
@@ -226,6 +231,8 @@ STREAK_TOKENS = (2, 5)
 
 XP_PER_MESSAGE = (15, 40)
 XP_COOLDOWN = 60  # seconds
+# XP to the next level: XP_LEVEL_STEP x level + XP_LEVEL_BASE.
+XP_LEVEL_STEP, XP_LEVEL_BASE = 100, 75
 XP_BOOSTER_MULTIPLIER = 2
 XP_ULTRA_MULTIPLIER = 10
 
@@ -261,6 +268,7 @@ THERMOMETER_LEVELS = (
 THERMOMETER_DAILY_TOKEN_DROPS = 3
 THERMOMETER_MESSAGE_HEAT = (1, 2)
 THERMOMETER_MAX = 130
+THERMOMETER_BOOST = 30  # heat Fuel Injection adds
 # The chat is told about a level once in this long, however often it flips.
 THERMOMETER_NEWS_SECONDS = 900
 # Heat lost each minute: (above this heat, points lost).
@@ -286,7 +294,9 @@ REFERRAL_BRIDGE_STAMPS = 1
 REFERRAL_MASTER_SELLS = 3
 REFERRAL_ACCOUNT_DAYS = 14
 # What Master Barista pays, worded the same on every card.
-REFERRAL_MASTER_REWARD = "+50% every sell this month"
+REFERRAL_MASTER_BONUS = 0.5  # of the payout, at least 1 Token
+REFERRAL_MASTER_PERCENT = f"+{REFERRAL_MASTER_BONUS:.0%}"
+REFERRAL_MASTER_REWARD = f"{REFERRAL_MASTER_PERCENT} every sell this month"
 REFERRAL_STEPS = (
     (
         "trainee_done",

@@ -56,6 +56,9 @@ def chat_today(user_id):
     return data.get("earnings", 0) if time.time() <= data.get("reset_time", 0) else 0
 
 
+MIN_CHARACTERS = 5  # shorter messages earn nothing
+
+
 class ChatRewardSystem:
     def __init__(self, bot):
         self.bot = bot
@@ -76,8 +79,8 @@ class ChatRewardSystem:
     def is_effortful_message(self, message: str, user_id: int) -> tuple[bool, str]:
         content = message.strip()
 
-        if len(content) < 5:
-            return False, f"{NO_EMOTE} Too short (< 5 characters)"
+        if len(content) < MIN_CHARACTERS:
+            return False, f"{NO_EMOTE} Too short (< {MIN_CHARACTERS} characters)"
 
         total_chars = len(content)
         non_alnum_chars = len(re.findall(r"[^\w\s]", content))

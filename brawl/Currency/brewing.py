@@ -10,6 +10,11 @@ from discord.ui import View
 from brawl.Currency import ledger, record, wallet
 from brawl.Currency.brewcard import draw_brewing, draw_sold
 from brawl.Currency.card import BACKGROUND, GOLD, GREEN, MUTED, RED, render
+from brawl.Currency.config import (
+    PERFECT_BREW_BOOSTED_CHANCE,
+    PERFECT_BREW_MULTIPLIER,
+    REFERRAL_MASTER_BONUS,
+)
 from brawl.Currency.db import g_invites_member_data, sync_sell_alarm
 from brawl.Currency.guide import guide as buttons
 from brawl.Currency.helper import (
@@ -411,12 +416,12 @@ class Brewing(commands.Cog):
 
         perfect_chance = PERFECT_BREW_CHANCE
         if "perfect_brew_boost" in active_effects:
-            perfect_chance = 25
+            perfect_chance = PERFECT_BREW_BOOSTED_CHANCE
 
         perfect = random.random() < (perfect_chance / 100)
 
         if perfect or burnt_to_perfect:
-            tokens = int(base_payout * 2)
+            tokens = int(base_payout * PERFECT_BREW_MULTIPLIER)
         else:
             tokens = base_payout
 
@@ -425,7 +430,7 @@ class Brewing(commands.Cog):
             base_payout != 0
             and interaction.guild.get_role(MASTER_ROLE_ID) in interaction.user.roles
         ):
-            master_bonus = max(int(base_payout * 0.5), 1)
+            master_bonus = max(int(base_payout * REFERRAL_MASTER_BONUS), 1)
             tokens += master_bonus
 
         what = sold(
@@ -560,7 +565,7 @@ class Brewing(commands.Cog):
             if burnt_to_perfect:
                 notes.append(("Burnt, then revived as a perfect brew", GOLD))
             elif perfect:
-                notes.append(("Perfect brew, double Tokens", GOLD))
+                notes.append((f"Perfect brew, Tokens x{PERFECT_BREW_MULTIPLIER}", GOLD))
             if saved_burn and not burnt_to_perfect:
                 notes.append(("Burnt, but insurance paid the minimum", GREEN))
             if master_bonus:

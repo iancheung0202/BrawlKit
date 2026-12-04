@@ -30,10 +30,16 @@ from brawl.Currency.config import (
     ITEM_STATIONS,
     LADDER,
     LUCKY_DAILY_CHANCE,
+    ORDER_STAMP_WORD,
+    ORDER_STAMPS,
     ORDER_STATION_TASKS,
     ORDER_TASK_LEVELS,
+    PERFECT_BREW_BOOSTED_CHANCE,
     PERFECT_BREW_CHANCE,
+    PERFECT_BREW_MULTIPLIER,
     REFERRAL_ACCOUNT_DAYS,
+    REFERRAL_MASTER_BONUS,
+    REFERRAL_MASTER_PERCENT,
     REFERRAL_STEPS,
     REP_PAID_DAILY,
     REP_TOKENS,
@@ -57,6 +63,8 @@ from brawl.Currency.config import (
     UNLOCK_REQ,
     XP_BOOSTER_MULTIPLIER,
     XP_COOLDOWN,
+    XP_LEVEL_BASE,
+    XP_LEVEL_STEP,
     XP_PER_MESSAGE,
     XP_ULTRA_MULTIPLIER,
 )
@@ -505,13 +513,13 @@ def brewing_page():
     roasts = list(ROAST_TYPES.values())
     burns = [not roast["payout"][0] for roast in roasts]
     low = [min(pay for pay in roast["payout"] if pay) for roast in roasts]
-    best = [max(roast["payout"]) * 2 for roast in roasts]
+    best = [max(roast["payout"]) * PERFECT_BREW_MULTIPLIER for roast in roasts]
     usual = [max(zip(roast["weights"], roast["payout"]))[1] for roast in roasts]
     lines = (
         (
             "ready",
             "A perfect brew pays up to",
-            f"{PERFECT_BREW_CHANCE}% of sales, 25% with Expert Barista",
+            f"{PERFECT_BREW_CHANCE}% of sales, {PERFECT_BREW_BOOSTED_CHANCE}% with Expert Barista",
             GOLD,
             [str(pay) for pay in best],
         ),
@@ -532,9 +540,9 @@ def brewing_page():
         (
             "kit/icon_role",
             "Master Barista adds",
-            "half the usual payout",
+            f"{REFERRAL_MASTER_PERCENT} of the usual payout",
             GOLD,
-            [f"+{max(pay // 2, 1)}" for pay in usual],
+            [f"+{max(int(pay * REFERRAL_MASTER_BONUS), 1)}" for pay in usual],
         ),
         (
             "items/half_brew_time",
@@ -716,7 +724,15 @@ def levels_page():
     for spot, (name, times) in enumerate(roles):
         card.text(46 + spot * 130, 196, name, 14, MUTED, "la", 2)
         card.text(46 + spot * 130, 214, span(low * times, high * times), 20, GOLD)
-    card.text(854, 218, "Next level needs 100 x level + 75 XP", 15, MUTED, "ra", 2)
+    card.text(
+        854,
+        218,
+        f"Next level needs {XP_LEVEL_STEP} x level + {XP_LEVEL_BASE} XP",
+        15,
+        MUTED,
+        "ra",
+        2,
+    )
 
     top = 288
     section(card, top, 262, "WHAT EACH LEVEL OPENS")
@@ -767,7 +783,12 @@ def order_page():
             ("kit/icon_chat", "Chat task", f"+{each}", GOLD),
             ("kit/icon_quest", "Station task", f"+{each}", GOLD),
             ("kit/icon_quest", "Station task", f"+{each}", GOLD),
-            ("kit/icon_ranked_round_token", "All done", f"+{bonus} and 1 Stamp", GREEN),
+            (
+                "kit/icon_ranked_round_token",
+                "All done",
+                f"+{bonus} and {ORDER_STAMPS} {ORDER_STAMP_WORD}",
+                GREEN,
+            ),
         ],
         size=56,
     )
@@ -893,8 +914,8 @@ EFFECTS = (
         (225, 160, 90),
         (
             ("free_insurance", "every brew insured"),
-            ("perfect_brew_boost", "perfect brew 25%"),
-            ("burnt_to_perfect", "a burn pays the top, x2"),
+            ("perfect_brew_boost", f"perfect brew {PERFECT_BREW_BOOSTED_CHANCE}%"),
+            ("burnt_to_perfect", f"a burn pays the top, x{PERFECT_BREW_MULTIPLIER}"),
             ("half_brew_time", "half the brew time"),
             ("instant_brew", "your brew is ready"),
             ("sell_alarm", "a DM when it is ready"),

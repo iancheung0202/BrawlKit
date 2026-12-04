@@ -7,6 +7,8 @@ from brawl.Currency.card import BACKGROUND, render
 from brawl.Currency.config import (
     ORDER_FILLER,
     ORDER_LABELS,
+    ORDER_STAMP_WORD,
+    ORDER_STAMPS,
     ORDER_STATION_TASKS,
     ORDER_TASK_LEVELS,
     STAMP_GOALS,
@@ -178,7 +180,7 @@ async def update_quest(
         )
         messages.append(
             f"<a:tada:1227425729654820885> **Order complete!** ‎ {ARROW} ‎ "
-            f"{STAMP_EMOTE} **1 Stamp** and {BEAN_EMOTE} `+{bonus}`"
+            f"{STAMP_EMOTE} **{ORDER_STAMPS} {ORDER_STAMP_WORD}** and {BEAN_EMOTE} `+{bonus}`"
         )
     data["quests"] = quests
     data["completed"] = completed

@@ -9,7 +9,7 @@ from discord.ext import commands
 
 from brawl.Currency import settings
 from brawl.Currency.card import render
-from brawl.Currency.config import WELCOME_TOKEN_CHANCE
+from brawl.Currency.config import WELCOME_TOKEN_CHANCE, WELCOME_TOKENS
 from brawl.Currency.db import (
     g_invites_member_data,
     g_invites_monthly,
@@ -97,9 +97,9 @@ class WelcomeView(discord.ui.View):
                 lucky = ""
                 if random.random() < WELCOME_TOKEN_CHANCE:
                     await currency_cog.add_tokens(
-                        interaction.user.id, 1, reason="welcome"
+                        interaction.user.id, WELCOME_TOKENS, reason="welcome"
                     )
-                    lucky = f" and a lucky {TOKEN_EMOTE} **1 Token**"
+                    lucky = f" and a lucky {TOKEN_EMOTE} **{WELCOME_TOKENS} Token{'s' * (WELCOME_TOKENS != 1)}**"
                 await interaction.response.send_message(
                     embed=discord.Embed(
                         description=f"🎉 Thanks for welcoming {self.member.mention}! You earned <:StarrBean:1393442086279315456> **{settings.get('welcome')} Beans**{lucky}",

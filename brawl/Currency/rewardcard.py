@@ -14,6 +14,7 @@ from brawl.Currency.card import (
 )
 from brawl.Currency.config import (
     ROAST_TYPES,
+    STREAK_BEAN_MULTIPLIER,
     TUTORIAL_BEANS,
     TUTORIAL_TOKENS,
 )
@@ -81,7 +82,11 @@ def draw_clock_in(shift):
     card.text(
         604,
         104,
-        "4x Beans today" if not left else f"4x Beans in {left} day{'s' * (left != 1)}",
+        (
+            f"{STREAK_BEAN_MULTIPLIER}x Beans today"
+            if not left
+            else f"{STREAK_BEAN_MULTIPLIER}x Beans in {left} day{'s' * (left != 1)}"
+        ),
         14,
         GOLD if not left else MUTED,
         "ra",

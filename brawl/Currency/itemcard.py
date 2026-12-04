@@ -7,14 +7,13 @@ from brawl.Currency.card import (
     Card,
     item_icon,
 )
-from brawl.Currency.helper import STORE_ITEMS
+from brawl.Currency.helper import STORE_ITEMS, UNITS, lasts
 
 HELD = (
     ("star_drops", "Star Drop", "items/star_drop", "/stardrop"),
     ("mega_boxes", "Mega Box", "items/mega_box", "/megabox"),
     ("pins", "Message Pin", "items/message_pin", "/pin"),
 )
-UNITS = ((86400, "day"), (3600, "hour"), (60, "minute"))
 
 
 def plural(count, word):
@@ -25,11 +24,6 @@ def ends(expires_at):
     left = max(expires_at - time.time(), 60)
     size, unit = next(unit for unit in UNITS if left >= unit[0])
     return f"ends in {plural(round(left / size), unit)}"
-
-
-def lasts(seconds):
-    size, unit = next(unit for unit in UNITS if seconds >= unit[0])
-    return plural(round(seconds / size), unit)
 
 
 def does(item):
