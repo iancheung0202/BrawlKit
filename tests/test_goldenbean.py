@@ -251,6 +251,64 @@ def test_the_draw_picks_one_ticket_and_ends_the_event(cafe, event, clock):
     assert start(cafe).winner == A
 
 
+def ticketed(cafe, *owners):
+    """The server, with a claim ticket open for each of these members."""
+    guild = cafe.bot.get_guild.return_value = MagicMock(query_members=AsyncMock())
+    guild.text_channels = [
+        MagicMock(category_id=goldenbean.CLAIM_CATEGORY, topic=str(owner))
+        for owner in owners
+    ] + [MagicMock(category_id=1, topic=str(A))]
+    return guild
+
+
+def test_a_winner_with_no_ticket_is_passed_over_each_day(cafe, event, clock):
+    event.seconds = {A: 600, B: 600, C: 600}
+    clock[0] += goldenbean.DAYS * 86400
+    ticketed(cafe)
+    asyncio.run(event.minute())
+    first = event.winner
+    clock[0] += goldenbean.CLAIM_SECONDS - 60
+    asyncio.run(event.minute())
+    assert event.winner == first and posts(cafe).await_count == 1
+    clock[0] += 60
+    asyncio.run(event.minute())
+    second = event.winner
+    assert second not in (first, 0) and event.passed == [first]
+    assert posts(cafe).await_args.kwargs["content"] == f"<@{second}>"
+    clock[0] += goldenbean.CLAIM_SECONDS - 60
+    again = start(cafe)  # a restart keeps the winner, the clock and who was passed
+    assert (again.winner, again.passed, again.drawn) == (second, [first], event.drawn)
+    ticketed(cafe, second)
+    asyncio.run(again.minute())
+    assert again.claimed and again.settled and start(cafe).settled
+    clock[0] += goldenbean.CLAIM_SECONDS
+    asyncio.run(again.minute())
+    assert again.winner == second and posts(cafe).await_count == 2
+
+
+def test_the_draw_stops_when_every_holder_was_passed_over(cafe, event, clock):
+    event.seconds = {A: 600}
+    clock[0] += goldenbean.DAYS * 86400
+    ticketed(cafe)
+    asyncio.run(event.minute())
+    clock[0] += goldenbean.CLAIM_SECONDS
+    asyncio.run(event.minute())
+    assert event.winner == 0 and event.settled and posts(cafe).await_count == 1
+
+
+def test_a_winner_drawn_before_the_deadline_existed_has_a_day_from_the_end(
+    cafe, event, clock
+):
+    event.ref.update({"winner": A})
+    ticketed(cafe)
+    old = start(cafe)
+    assert old.drawn == old.ends and not old.settled
+    cafe.bot.get_guild.return_value = None  # the server is not loaded yet
+    clock[0] += goldenbean.DAYS * 86400 + goldenbean.CLAIM_SECONDS
+    asyncio.run(old.minute())
+    assert old.winner == A and not old.settled
+
+
 def test_nobody_played(cafe, event, clock):
     clock[0] += goldenbean.DAYS * 86400
     asyncio.run(event.minute())

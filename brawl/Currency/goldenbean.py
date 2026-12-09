@@ -51,6 +51,10 @@ FIRST_TAKE_BOXES = 1
 # Tickets and the Mega Box need this cafe level, so a fresh account earns nothing.
 # Time held below it is kept and counts once the member gets there.
 MIN_LEVEL = 2
+# The winner claims the prize by opening a ticket in this category. One who has
+# not by this long after the draw is passed over, and the draw runs again.
+CLAIM_CATEGORY = 1390911746008420505
+CLAIM_SECONDS = 24 * 3600
 # The reaction moves at most once in this long, however fast the bean does.
 MOVE_SECONDS = 2
 BOARD_ROWS = 5
@@ -207,6 +211,9 @@ class GoldenBean(commands.Cog):
         if not saved.get("starts"):
             self.ref.update({"starts": self.starts})
         self.winner = saved.get("winner")
+        self.drawn = saved.get("drawn") or self.ends  # when this winner was picked
+        self.passed = saved.get("passed") or []  # winners who never claimed
+        self.claimed = saved.get("claimed", False)
         self.holder = saved.get("holder")
         self.last = saved.get("last")  # who let it fall; they cannot pick it up
         self.took = saved.get("took", 0)  # the message that took it; later ones win
@@ -515,9 +522,15 @@ class GoldenBean(commands.Cog):
         self.drop()
         self.floor = False
         have = await self.counted()
+        have = {
+            user_id: have[user_id] for user_id in have if user_id not in self.passed
+        }
         holders, counts = list(have), list(have.values())
         self.winner = random.choices(holders, counts)[0] if holders else 0
-        self.ref.update({"winner": self.winner})
+        self.drawn = now()
+        self.ref.update(
+            {"winner": self.winner, "drawn": self.drawn, "passed": self.passed}
+        )
         if not self.winner:
             return
         await events.emit(
@@ -532,6 +545,31 @@ class GoldenBean(commands.Cog):
         }
         await self.post(draw_winner, win, content=f"<@{self.winner}>")
 
+    def ticket(self):
+        """Whether the winner has a ticket open; None if the server cannot be read."""
+        guild = self.bot.get_guild(MAIN_GUILD_ID)
+        if guild is None:
+            return None
+        return any(
+            channel.category_id == CLAIM_CATEGORY and channel.topic == str(self.winner)
+            for channel in guild.text_channels
+        )
+
+    async def claim(self):
+        """Ends the wait once the winner has a ticket; draws again if time ran out."""
+        ticket = self.ticket()
+        if ticket:
+            self.claimed = True
+            self.ref.update({"claimed": True})
+        elif ticket is False and now() >= self.drawn + CLAIM_SECONDS:
+            self.passed.append(self.winner)
+            await self.draw()
+
+    @property
+    def settled(self):
+        """The prize is claimed, or there was nobody to win it."""
+        return self.claimed or self.winner == 0
+
     def save(self):
         while self.unsaved:
             user_id = self.unsaved.pop()
@@ -543,6 +581,8 @@ class GoldenBean(commands.Cog):
         if not self.running:
             if self.winner is None:
                 await self.draw()
+            elif not self.settled:
+                await self.claim()
             return
         if self.posted != today():
             self.posted = today()
@@ -563,7 +603,7 @@ class GoldenBean(commands.Cog):
 
     async def minute_loop(self):
         await self.bot.wait_until_ready()
-        while not self.bot.is_closed() and self.winner is None:
+        while not self.bot.is_closed() and not self.settled:
             try:
                 await self.minute()
             except Exception as e:
