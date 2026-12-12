@@ -51,6 +51,17 @@ def test_buy_rejects_an_item_out_of_stock(cafe):
     assert u_balance(USER).get() == {"Beans": 5000, "Tokens": 10}
 
 
+def test_a_reward_without_multiple_is_one_per_member(cafe):
+    rows = [["Chaos. Drop <:account:1>", "Free", 5, "tokens", False, 2]]
+    assert "ticket" in text(buy(cafe, "chaos. drop <:account:1>", rows))
+    reply = buy(cafe, "chaos. drop <:account:1>", g_shops(MAIN_GUILD_ID).get())
+    assert "one per member" in text(reply)
+    assert u_balance(USER).get() == {"Beans": 5000, "Tokens": 10}
+    assert g_shops(MAIN_GUILD_ID).get()[0][5] == 1
+    rows[0][4] = True
+    assert "ticket" in text(buy(cafe, "chaos. drop <:account:1>", rows))
+
+
 def test_buy_rejects_an_unknown_item(cafe):
     reply = buy(cafe, "Boat", [["Nitro", "A month", 3000, "Beans", True, 2]])
     assert "no item called `Boat`" in text(reply)

@@ -16,6 +16,7 @@ from brawl.Currency.config import (
     THERMOMETER_MAX,
 )
 from brawl.Currency.db import (
+    g_shop_buyers,
     g_shops,
     u_balance,
     u_daily_chat_earnings,
@@ -361,7 +362,7 @@ class RewardModal(discord.ui.Modal):
                 max_length=15,
             )
             self.multiple_input = discord.ui.TextInput(
-                label="Enable multiple purchases? (Titles only)",
+                label="Allow more than one per member?",
                 style=discord.TextStyle.short,
                 placeholder="yes or no",
                 required=False,
@@ -499,6 +500,7 @@ class RewardModal(discord.ui.Modal):
             return
         rewards.remove(item_to_remove)
         ref.set(rewards)
+        buyers(interaction.guild.id, item_to_remove[0]).delete()
         await self._send_response(
             interaction, rewards, "Reward removed successfully.", False
         )
@@ -565,6 +567,14 @@ class RewardModal(discord.ui.Modal):
 
 
 global_purchase_queue = asyncio.Queue()
+
+
+def buyers(guild_id, name):
+    """Who bought this one-each reward; the database cannot key on some marks."""
+    key = "".join(mark for mark in plain(name) if mark not in ".$#[]/")
+    return g_shop_buyers(guild_id, key)
+
+
 purchase_worker = None
 PURCHASE_SECONDS = 60
 
@@ -936,6 +946,17 @@ class Shop(commands.Cog):
                         "bad",
                     ),
                 )
+            bought = buyers(guild_id, name).child(str(user_id))
+            if bought.get():
+                return await interaction.edit_original_response(
+                    content=None,
+                    embed=notice(
+                        f"{NO_EMOTE} You already bought **{plain(name)}**. It is one per member.",
+                        "bad",
+                    ),
+                )
+            if not role:
+                bought.set(True)
 
         role = interaction.guild.get_role(int(name)) if name.isdigit() else None
         item = f"the role **{role.name}**" if role else f"**{plain(name)}**"

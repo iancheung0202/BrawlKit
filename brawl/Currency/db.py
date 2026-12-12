@@ -137,6 +137,11 @@ def g_shops(guild_id: int):
     return db.reference(f"{G_ROOT}/{guild_id}/shops")
 
 
+def g_shop_buyers(guild_id: int, key: str):
+    """Members who bought a reward that allows one each."""
+    return db.reference(f"{G_ROOT}/{guild_id}/shop_buyers/{key}")
+
+
 def g_tables(guild_id: int, table_name: str = None):
     if table_name:
         return db.reference(f"{G_ROOT}/{guild_id}/tables/{table_name.lower()}")
