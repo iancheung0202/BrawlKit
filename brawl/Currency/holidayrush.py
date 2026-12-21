@@ -1,8 +1,9 @@
 """Holiday Rush: a community event with an end.
 
 Chat fills a hidden meter. A full meter starts one mini-game, and only the
-members whose messages filled it may play. Each winner gets a ticket, and when
-the event ends one ticket is drawn for the prize.
+members whose messages filled it may play. Each winner gets a ticket. When the
+event ends the member with the most tickets wins a prize, and one ticket is
+drawn from everyone else's for a second.
 
 Everything the event needs is in this file. To end it for good, delete this
 file and tests/test_holidayrush.py. Nothing else in the bot refers to them.
@@ -79,7 +80,12 @@ DAILY = {
 }
 
 # The one sentence every card uses for the rule.
-RULE = f"Every game you win is a ticket to win {PRIZE[0]}"
+RULE = f"2 {PRIZE[0]}: most tickets wins one, one is drawn"
+# The two prizes: how each winner is told apart in the log and on the card.
+PRIZES = {
+    "top": "had the most **Holiday Rush** tickets",
+    "draw": "won the **Holiday Rush** draw",
+}
 CHAT = "Chat to start a game"
 TICKET = "🎟️"
 OUTSIDE = f"{NO} This game is for members who chatted before it started. Chat now to be in the next one."
@@ -166,15 +172,14 @@ def draw_board(board):
 
 
 def draw_winner(win):
-    """The draw: one ticket picked, and whose it was."""
+    """A winner: the member with the most tickets, or the one whose ticket was drawn."""
     card = Card.strip(foot=True)
     card.tag(32, 12, "HOLIDAY RUSH", GREEN)
     card.avatar(win["avatar"], 36, 44, 72)
     card.text(128, 46, card.fit(named(win["name"]), 18, 330), 18, MUTED, "la", 2)
     card.text(128, 70, f"Wins {PRIZE[0]}", 28, GOLD)
     card.icon(PRIZE[1], 604 - wide(PRIZE[1], 56), 50, 56)
-    line = f"Drawn from {plural(win['total'], 'ticket')}"
-    card.text(36, card.foot, line, 15, MUTED, "la", 2)
+    card.text(36, card.foot, win["line"], 15, MUTED, "la", 2)
     held = f"Had {plural(win['tickets'], 'ticket')}"
     card.text(604, card.foot, held, 15, GOLD, "ra", 2)
     return card.jpg()
@@ -1019,10 +1024,10 @@ class HolidayRush(commands.Cog):
         self.bot = bot
         self.ref = db.reference(ROOT)
         saved = self.ref.get() or {}
-        self.winner = saved.get("winner")
-        self.drawn = saved.get("drawn") or END  # when this winner was picked
+        # After the event, each prize: who won it (0 for nobody), when, and
+        # whether they claimed it. None until the draw.
+        self.wins = saved.get("wins")
         self.passed = saved.get("passed") or []  # winners who never claimed
-        self.claimed = saved.get("claimed", False)
         self.tickets = {int(k): v for k, v in (saved.get("tickets") or {}).items()}
         meter = saved.get("meter") or {}
         self.count = meter.get("count", 0)
@@ -1049,7 +1054,7 @@ class HolidayRush(commands.Cog):
 
     @property
     def running(self):
-        return self.winner is None and START <= now() < END
+        return self.wins is None and START <= now() < END
 
     async def levelled_up(self, user_id):
         if user_id not in self.levelled:
@@ -1232,7 +1237,7 @@ class HolidayRush(commands.Cog):
             for user_id, (name, avatar) in zip(shown + [viewer] * extra, people)
         ]
         left = END - now()
-        if self.winner is not None or left <= 0:
+        if self.wins is not None or left <= 0:
             ends = "Draw is over"
         elif now() < START:
             ends = "Starts soon"
@@ -1275,57 +1280,72 @@ class HolidayRush(commands.Cog):
             await self.rush.callback(self, interaction)
 
     async def draw(self):
-        """The event is over: one ticket is picked."""
+        """The event is over: both prizes get a winner."""
+        self.wins = {}
+        for kind in PRIZES:
+            await self.award(kind)
+
+    async def award(self, kind):
+        """Picks who wins one prize and tells them. The most tickets wins
+        "top" (a tie is broken at random); "draw" is one ticket picked from
+        everyone else's. Nobody wins both, or wins after letting one pass."""
         have = await self.counted()
-        have = {u: have[u] for u in have if u not in self.passed}
+        out = set(self.passed) | {win["id"] for win in self.wins.values()}
+        have = {u: have[u] for u in have if u not in out}
         holders, counts = list(have), list(have.values())
-        self.winner = random.choices(holders, counts)[0] if holders else 0
-        self.drawn = now()
-        self.ref.update(
-            {"winner": self.winner, "drawn": self.drawn, "passed": self.passed}
-        )
+        if kind == "top":
+            holders = [u for u in holders if have[u] == max(counts)]
+            counts = [1] * len(holders)
+        winner = random.choices(holders, counts)[0] if holders else 0
+        self.wins[kind] = {"id": winner, "drawn": now(), "claimed": False}
+        self.ref.update({"wins": self.wins, "passed": self.passed})
         channel = self.bot.get_channel(NEWS_CHANNEL)
-        if not self.winner or not channel:
+        if not winner or not channel:
             return
-        record.log(
-            self.winner, "Holiday Rush", "won the **Holiday Rush** draw", icon=TICKET
-        )
-        ((name, avatar),) = await self.people([self.winner])
+        record.log(winner, "Holiday Rush", PRIZES[kind], icon=TICKET)
+        ((name, avatar),) = await self.people([winner])
+        drawn = f"Drawn from {plural(sum(have.values()), 'ticket')}"
         win = {
             "name": name,
             "avatar": avatar,
-            "tickets": have[self.winner],
-            "total": sum(counts),
+            "tickets": have[winner],
+            "line": "Most tickets" if kind == "top" else drawn,
         }
         await channel.send(
-            content=f"<@{self.winner}> open a ticket within 24 hours to claim your prize.",
+            content=f"<@{winner}> open a ticket within 24 hours to claim your prize.",
             file=await render(draw_winner, win, name="rush"),
         )
 
-    def ticket(self):
-        """Whether the winner has a ticket open; None if the server cannot be read."""
+    def ticket(self, winner):
+        """Whether a winner has a ticket open; None if the server cannot be read."""
         guild = self.bot.get_guild(MAIN_GUILD_ID)
         if guild is None:
             return None
         return any(
-            channel.category_id == CLAIM_CATEGORY and channel.topic == str(self.winner)
+            channel.category_id == CLAIM_CATEGORY and channel.topic == str(winner)
             for channel in guild.text_channels
         )
 
     async def claim(self):
-        """Ends the wait once the winner has a ticket; draws again if time ran out."""
-        ticket = self.ticket()
-        if ticket:
-            self.claimed = True
-            self.ref.update({"claimed": True})
-        elif ticket is False and now() >= self.drawn + CLAIM_SECONDS:
-            self.passed.append(self.winner)
-            await self.draw()
+        """Ends each wait once its winner has a ticket; picks again if time ran out."""
+        for kind, win in list(self.wins.items()):
+            if win["claimed"] or not win["id"]:
+                continue
+            ticket = self.ticket(win["id"])
+            if ticket:
+                win["claimed"] = True
+                self.ref.update({"wins": self.wins})
+            elif ticket is False and now() >= win["drawn"] + CLAIM_SECONDS:
+                self.passed.append(win["id"])
+                del self.wins[kind]
+                await self.award(kind)
 
     @property
     def settled(self):
-        """The prize is claimed, or there was nobody to win it."""
-        return self.claimed or self.winner == 0
+        """Each prize is claimed, or there was nobody to win it."""
+        return self.wins is not None and all(
+            win["claimed"] or not win["id"] for win in self.wins.values()
+        )
 
     async def minute(self):
         """The slow jobs: keeping the meter, the draw, the claim."""
@@ -1333,7 +1353,7 @@ class HolidayRush(commands.Cog):
             self.save()
         if now() < END or self.game:
             return
-        if self.winner is None:
+        if self.wins is None:
             await self.draw()
         elif not self.settled:
             await self.claim()

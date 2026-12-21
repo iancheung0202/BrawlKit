@@ -609,33 +609,76 @@ def test_the_board(cafe, event, clock):
     assert sent["ephemeral"]
 
 
-def test_the_draw_picks_one_ticket_and_waits_for_a_claim(cafe, event, clock):
-    event.tickets = {A: 5, B: 5, C: 5}
+def won(event, kind):
+    return event.wins[kind]["id"]
+
+
+def test_the_most_tickets_wins_one_and_a_ticket_is_drawn_for_the_other(
+    cafe, event, clock
+):
+    event.tickets = {A: 9, B: 5, C: 5, D: 1}
     posts = cafe.bot.get_channel.return_value.send
     clock[0] = rush.END
     event.game = object()  # a game still being played finishes first
     asyncio.run(event.minute())
-    assert event.winner is None
+    assert event.wins is None
     event.game = None
     asyncio.run(event.minute())
-    first = event.winner
-    assert first in (A, B, C) and not event.running
-    assert posts.await_args.kwargs["content"].startswith(f"<@{first}> open a ticket")
+    drawn = won(event, "draw")
+    assert won(event, "top") == A and drawn in (B, C, D) and not event.running
+    told = [call.kwargs["content"] for call in posts.await_args_list]
+    assert [text.split(" ", 1)[0] for text in told] == [f"<@{A}>", f"<@{drawn}>"]
+    assert all("open a ticket within 24 hours" in text for text in told)
     cafe.bot.get_channel.assert_called_with(rush.NEWS_CHANNEL)
+    logged = {
+        key[0]: [line[1] for line in group["lines"]]
+        for key, group in record.groups.items()
+    }
+    assert logged == {
+        A: ["had the most **Holiday Rush** tickets"],
+        drawn: ["won the **Holiday Rush** draw"],
+    }
+    assert asyncio.run(event.standing(A))["ends"] == "Draw is over"
+
+
+def test_each_winner_has_a_day_to_claim_or_the_prize_moves_on(cafe, event, clock):
+    event.tickets = {A: 9, B: 5, C: 3, D: 1}
+    posts = cafe.bot.get_channel.return_value.send
+    clock[0] = rush.END
+    asyncio.run(event.minute())
+    drawn = won(event, "draw")
+    cafe.bot.get_guild.return_value.text_channels = [
+        MagicMock(category_id=rush.CLAIM_CATEGORY, topic=str(drawn))
+    ]
     clock[0] += rush.CLAIM_SECONDS - 60
     asyncio.run(event.minute())
-    assert event.winner == first and posts.await_count == 1
+    assert event.wins["draw"]["claimed"] and not event.wins["top"]["claimed"]
+    assert won(event, "top") == A and posts.await_count == 2 and not event.settled
     clock[0] += 60
     asyncio.run(event.minute())
-    second = event.winner
-    assert second not in (first, 0) and event.passed == [first]
+    # the next most tickets among those who have not won or passed
+    left = [user_id for user_id in (B, C, D) if user_id != drawn]
+    assert won(event, "top") == left[0] and event.passed == [A]
+    assert posts.await_count == 3 and won(event, "draw") == drawn
     again = rush.HolidayRush(cafe.bot)
-    assert (again.winner, again.passed, again.drawn) == (second, [first], event.drawn)
-    cafe.bot.get_guild.return_value.text_channels = [
-        MagicMock(category_id=rush.CLAIM_CATEGORY, topic=str(second))
-    ]
+    assert (again.wins, again.passed) == (event.wins, [A]) and not again.running
+    cafe.bot.get_guild.return_value.text_channels.append(
+        MagicMock(category_id=rush.CLAIM_CATEGORY, topic=str(left[0]))
+    )
     asyncio.run(again.minute())
-    assert again.claimed and again.settled and rush.HolidayRush(cafe.bot).settled
+    assert again.settled and rush.HolidayRush(cafe.bot).settled
+    assert posts.await_count == 3
+
+
+def test_a_tie_for_the_most_is_broken_at_random(cafe, event, clock):
+    tops = set()
+    for _ in range(40):
+        event.tickets, event.wins = {A: 5, B: 5, C: 1}, None
+        clock[0] = rush.END
+        asyncio.run(event.minute())
+        tops.add(won(event, "top"))
+        assert won(event, "draw") not in (0, won(event, "top"))
+    assert tops == {A, B}
 
 
 def test_members_who_left_are_not_drawn_and_nobody_is_fine(cafe, event, clock):
@@ -645,10 +688,14 @@ def test_members_who_left_are_not_drawn_and_nobody_is_fine(cafe, event, clock):
     )
     clock[0] = rush.END
     asyncio.run(event.minute())
-    assert event.winner == A
+    assert (won(event, "top"), won(event, "draw")) == (A, 0) and not event.settled
     clock[0] += rush.CLAIM_SECONDS
     asyncio.run(event.minute())
-    assert event.winner == 0 and event.settled
+    assert (won(event, "top"), won(event, "draw")) == (0, 0) and event.settled
+    empty = rush.HolidayRush(cafe.bot)
+    empty.tickets, empty.wins, empty.passed = {}, None, []
+    asyncio.run(empty.minute())
+    assert empty.settled
 
 
 def test_the_cards_draw():
@@ -656,7 +703,7 @@ def test_the_cards_draw():
         "name": "A very long member name " * 3,
         "avatar": None,
         "tickets": 1,
-        "total": 1,
+        "line": "Drawn from 1 ticket",
     }
     assert rush.draw_winner(win) and rush.draw_typed("Shelly Colt Bull Brock")
 
