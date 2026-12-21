@@ -37,6 +37,7 @@ from brawl.Currency.card import (
     roster,
 )
 from brawl.Currency.chat import effortful
+from brawl.Currency.daily import runs_staff_text
 from brawl.Currency.db import G_ROOT, u_mega_boxes, u_star_drops
 from brawl.Currency.guide import INFO
 from brawl.Currency.helper import (
@@ -67,6 +68,9 @@ CLAIM_SECONDS = 24 * 3600
 BOARD_ROWS = 5
 # No game runs longer than this, whatever goes wrong inside it.
 LIMIT_SECONDS = 300
+# Where an admin plays any game with `-rush`, for no reward, to try it out.
+TEST_CHANNEL = 1393570086975045763
+TEST_LOOKS_BACK = 50  # who wrote these last messages there can play
 # Once on each day of the event: the first game a member plays in, and their
 # first win. A day turns over with the games, at 4pm Pacific.
 DAILY = {
@@ -1028,6 +1032,7 @@ class HolidayRush(commands.Cog):
         self.queue = saved.get("queue") or []  # full meters still to play
         self.unsaved = False
         self.game = None  # the game being played
+        self.table = asyncio.Lock()  # one game at a time, real or test
         self.levelled = set()
         self.ready = asyncio.Event()
         if self.queue:
@@ -1123,23 +1128,67 @@ class HolidayRush(commands.Cog):
         fits = [title for title in BATCHES[day()] if GAMES[title][1] <= len(pool)]
         if not channel or not fits or not self.running or settings.paused(SWITCH):
             return
-        title = random.choice(fits)
-        self.game = Round(self.bot, channel, pool, title)
-        try:
-            winners, text = await asyncio.wait_for(
-                GAMES[title][0](self.game), LIMIT_SECONDS
+        await self.run(channel, pool, random.choice(fits))
+
+    async def run(self, channel, pool, title, paid=True):
+        """Plays one game to its result. A test game pays nothing."""
+        async with self.table:
+            self.game = Round(self.bot, channel, pool, title)
+            try:
+                winners, text = await asyncio.wait_for(
+                    GAMES[title][0](self.game), LIMIT_SECONDS
+                )
+                if paid:
+                    text += self.pay(winners, title)
+                else:
+                    text += f"\n\n-# Test game, no rewards. Won by: {listed(winners) or 'nobody'}"
+                embed = self.game.embed(text, WON if winners else RED)
+                post = self.game.message.reply if self.game.message else channel.send
+                await post(embed=embed, view=guide())
+            finally:
+                self.game = None
+
+    def pay(self, winners, title):
+        """Gives the tickets and the daily rewards of a game; the lines that say so."""
+        for user_id in winners:
+            self.win(user_id, title)
+        text = f"\n\n{TICKET} **+1 Ticket:** {listed(winners)}" if winners else ""
+        text += self.daily("played", sorted(self.game.played | set(winners)))
+        return text + self.daily("won", winners)
+
+    async def test(self, message):
+        """`-rush` lists the games; `-rush 5` or `-rush hangman` plays one for
+        those who wrote lately in the test channel."""
+        asked = message.content[len("-rush") :].strip().lower()
+        titles = list(GAMES)
+        found = [title for title in titles if asked in title.lower()]
+        if asked.isdigit() and 1 <= int(asked) <= len(titles):
+            found = [titles[int(asked) - 1]]
+        if not asked or len(found) != 1:
+            rows = [
+                f"`{spot}` {title}, {plural(GAMES[title][1], 'member')}"
+                for spot, title in enumerate(titles, 1)
+            ]
+            embed = discord.Embed(
+                title="Holiday Rush test games",
+                description="\n".join(rows)
+                + "\n\n-# Use `-rush 5` or `-rush hangman` to play one. No rewards.",
+                color=BLUE,
             )
-            for user_id in winners:
-                self.win(user_id, title)
-            if winners:
-                text += f"\n\n{TICKET} **+1 Ticket:** {listed(winners)}"
-            text += self.daily("played", sorted(self.game.played | set(winners)))
-            text += self.daily("won", winners)
-            embed = self.game.embed(text, WON if winners else RED)
-            post = self.game.message.reply if self.game.message else channel.send
-            await post(embed=embed, view=guide())
-        finally:
-            self.game = None
+            return await message.reply(embed=embed)
+        title = found[0]
+        pool = {message.author.id}
+        async for old in message.channel.history(limit=TEST_LOOKS_BACK):
+            if not old.author.bot:
+                pool.add(old.author.id)
+        if len(pool) < GAMES[title][1]:
+            need = plural(GAMES[title][1], "member")
+            return await message.reply(
+                f"{NO} **{title}** needs {need} who chatted here lately."
+            )
+        if self.table.locked():
+            return await message.reply(f"{NO} A game is being played. Try after it.")
+        await self.run(message.channel, sorted(pool), title, paid=False)
 
     async def play_loop(self):
         await self.bot.wait_until_ready()
@@ -1301,6 +1350,10 @@ class HolidayRush(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message):
         if message.author.bot or not message.guild:
+            return
+        if message.channel.id == TEST_CHANNEL and message.content.startswith("-rush"):
+            if runs_staff_text(message):
+                await self.test(message)
             return
         if self.game and self.game.takes(message):
             self.game.played.add(message.author.id)

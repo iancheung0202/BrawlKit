@@ -900,3 +900,69 @@ def test_typing_an_answer_is_playing(cafe, event, only):
 
     played(event, "Egg Walk", walk)
     assert [had(u) for u in (A, B, C)] == [(1, 0), (0, 0), (1, 0)]
+
+
+def asks(event, words, admin=True, channel=rush.TEST_CHANNEL, others=(B,)):
+    """An admin types a `-rush` line in the test channel; gives the message."""
+    message = said(A, 1, channel, words=None)
+    message.content = words
+    message.author.guild_permissions.administrator = admin
+    message.reply = AsyncMock()
+    message.channel.send = AsyncMock()
+    message.channel.send.return_value.reply = AsyncMock()
+    message.channel.guild = event.bot.get_guild.return_value
+
+    async def history(limit):
+        for author in others:
+            yield said(author, 2, channel)
+
+    message.channel.history = history
+    return message
+
+
+def test_rush_alone_lists_every_game(cafe, event):
+    for words in ("-rush", "-rush quicktype", "-rush 99", "-rush nothing"):
+        message = asks(event, words)
+        asyncio.run(event.on_message(message))
+        listing = message.reply.await_args.kwargs["embed"].description
+        assert all(title in listing for title in rush.GAMES)
+        assert not message.channel.send.await_count
+
+
+def test_rush_plays_the_named_game_for_no_reward(cafe, event, only, clock):
+    clock[0] = rush.START - 86400  # works before the event starts
+    for words in ("-rush 4", "-rush WATERMELON"):
+        message = asks(event, words)
+
+        async def run():
+            task = asyncio.ensure_future(event.on_message(message))
+            for _ in range(200):
+                await real_sleep(0)
+                if event.game and event.game.message:
+                    break
+            assert event.game.title == "Snatch The Watermelon"
+            assert event.game.pool == {A, B}
+            view = message.channel.send.await_args.kwargs["view"]
+            await press(cafe, view, B)
+            await asyncio.wait_for(task, 5)
+
+        asyncio.run(run())
+        result = message.channel.send.return_value.reply.await_args.kwargs["embed"]
+        assert f"Test game, no rewards. Won by: <@{B}>" in result.description
+    assert not event.tickets and event.ref.child("daily").get() is None
+    assert u_star_drops(B).get() is None and u_mega_boxes(B).get() is None
+    assert event.game is None and not event.table.locked()
+
+
+def test_rush_is_for_admins_in_the_test_channel(cafe, event):
+    for message in (
+        asks(event, "-rush", admin=False),
+        asks(event, "-rush 4", admin=False),
+        asks(event, "-rush 4", channel=MAIN),
+    ):
+        asyncio.run(event.on_message(message))
+        assert not message.reply.await_count and not message.channel.send.await_count
+    alone = asks(event, "-rush tic tac", others=())
+    asyncio.run(event.on_message(alone))
+    assert "needs 2 members" in alone.reply.await_args.args[0]
+    assert not alone.channel.send.await_count
