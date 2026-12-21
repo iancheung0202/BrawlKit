@@ -95,7 +95,8 @@ def test_sell_waits_until_the_batch_is_ready(cafe):
     assert user(cafe, "balance/Tokens").get() is None
 
 
-def test_sell_pays_tokens_and_clears_the_batch(cafe):
+def test_sell_pays_tokens_and_clears_the_batch(cafe, monkeypatch):
+    monkeypatch.setattr("brawl.Currency.brewing.random.random", lambda: 1)
     user(cafe, "balance").set({"Beans": 5000})
     brew(cafe)
     user(cafe, "inventory/brews/active_brew/end_time").set(1)
