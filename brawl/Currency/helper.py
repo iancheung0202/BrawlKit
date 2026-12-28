@@ -286,6 +286,8 @@ AUTORESPONSE_MAP = {
     946564972966719540: "https://tenor.com/view/psyduck-pokémon-laptop-on-fire-duck-gif-11352596389714363119",
     947655504270852199: "https://tenor.com/view/kenji-brawl-stars-brawl-stars-kenji-brawl-stars-gif-15253850449038295408",
     1277673685536210949: "https://i.imgur.com/Ni76XUS.gif",
+    1552341229449121852: "Did you ping me for a boss inspection? Just a random ping? Something you need help with? Well I hope it was worth my time. Just acknowledge that I have too much aura so I might not come… soon.",
+    1520157622332821604: "https://cdn.discordapp.com/attachments/1391798659674406934/1587214722170626149/DIMx5bm5.mp4?ex=6b342066&is=6b32cee6&hm=b287092251121450cb6c8cc8e717fa6b4586a4cef35ef382955ebba7bed1f300&",
 }
 
 # Gambling Limits
