@@ -36,6 +36,7 @@ from brawl.Currency.helper import (
     PASS_EMOTE,
     REPLY_EMOTE,
     SERVER_STORE,
+    STAFF_LIST,
     STAMP_EMOTE,
     STAR_DROP_EMOTE,
     TOKEN_EMOTE,
@@ -513,16 +514,9 @@ class Daily(commands.Cog):
             await interaction.response.defer(thinking=True, ephemeral=True)
             if not interaction.guild.chunked:
                 await interaction.guild.chunk()
-            roles = [
-                814088696591810560,  # community leader
-                928451889815781437,  # commnunity manager
-                908512536679305228,  # super moderator
-                791554049936982036,  # moderator
-                815871094875357225,  # trial staff
-            ]
             msg = ""
 
-            for roleID in roles:
+            for roleID in STAFF_LIST:
                 role = interaction.guild.get_role(roleID)
                 msg = f"{msg}\n**{role.name}** `({len(role.members)})`\n"
                 if len(role.members) == 0:

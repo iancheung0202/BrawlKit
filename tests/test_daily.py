@@ -116,3 +116,34 @@ def test_clocking_in_answers_with_a_card(cafe, monkeypatch):
     sent = claim(cafe, monkeypatch).followup.send.call_args
     assert sent.kwargs["file"].filename == "clock_in.jpg"
     assert "embed" not in sent.kwargs
+
+
+def test_staff_list_shows_every_staff_role_and_emeritus_last(cafe):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from brawl.Currency.helper import COMMUNITY_EMERITUS, STAFF_LIST, SUPER_MODERATOR
+
+    def role(role_id):
+        members = [SimpleNamespace(mention=f"<@{role_id + 1}>", id=role_id + 1)]
+        empty = role_id == SUPER_MODERATOR
+        return SimpleNamespace(name=f"role {role_id}", members=[] if empty else members)
+
+    async def press():
+        view = cafe.cogs["Daily"].InformationView(cafe.cogs["Daily"])
+        button = next(i for i in view.children if i.custom_id == "staff_members")
+        interaction = MagicMock()
+        interaction.response.defer = AsyncMock()
+        interaction.followup.send = AsyncMock()
+        interaction.guild.chunked = True
+        interaction.guild.get_role = role
+        await button.callback(interaction)
+        return interaction.followup.send.call_args.kwargs
+
+    sent = asyncio.run(press())
+    text = sent["embed"].description
+    assert sent["ephemeral"] and STAFF_LIST[-1] == COMMUNITY_EMERITUS
+    spots = [text.index(f"**role {role_id}**") for role_id in STAFF_LIST]
+    assert spots == sorted(spots)
+    assert f"**role {SUPER_MODERATOR}** `(0)`\nN/A" in text
+    assert f"- <@{COMMUNITY_EMERITUS + 1}> `({COMMUNITY_EMERITUS + 1})`" in text
